@@ -1,6 +1,6 @@
 # Neurospace — short invite codes and the join flow (level 2, project 1)
 
-Date: 2026-12-09. Status: draft for the user's approval. Builds on the level-1 spec `2026-11-15-second-brain-design.md` (sections 8.2, 8.6, 8.8, 9.1, 9.5); where this document says otherwise, it wins for this project.
+Date: 2026-12-09. Status: **approved by the user** on 2026-12-09 («l'opzione 1 va bene»; full autonomy from here to the end of the agreed work). Builds on the level-1 spec `2026-11-15-second-brain-design.md` (sections 8.2, 8.6, 8.8, 9.1, 9.5); where this document says otherwise, it wins for this project.
 
 ## 1. Intent and why
 
@@ -63,7 +63,7 @@ The inviter starts a **temporary iroh endpoint** whose secret key is derived fro
 
 On the first bidirectional stream, after the joiner dials:
 
-1. Both run **SPAKE2** (symmetric variant, crate `spake2`) with the password and the identity string `"ns-invite-v1/" + nameplate`. Each sends one message; each derives a key K.
+1. Both run **SPAKE2** (symmetric variant, crate `spake2`, version pinned with `=` in `Cargo.toml`; **the user accepted on 2026-12-09 that this crate has never been independently audited**, and the README says so in its security section) with the password and the identity string `"ns-invite-v1/" + nameplate`. Each sends one message; each derives a key K.
 2. **Key confirmation**: the joiner sends `blake3::keyed_hash(K, "ns-invite-confirm-joiner")`; the inviter checks it in constant time, then sends its own with `"…-inviter"`, which the joiner checks.
 3. The inviter sends the **payload** encrypted with ChaCha20-Poly1305 under a key derived from K (`blake3::derive_key("ns-invite-payload-v1", K)`), random nonce. The QUIC connection is not trusted for confidentiality here, because the rendezvous id can be impersonated (5.2).
 4. The payload is: the `ns1` ticket of section 8.8 (device id, secret, address hints) and the inviter's **vault name**, which is the folder name of the inviter's vault root (there is no other vault-name concept). The joiner validates both (ticket parser; name rules in 5.5).
