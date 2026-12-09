@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- One-line installers `scripts/install.ps1` (Windows) and `scripts/install.sh` (Linux): per-user, no admin rights or root, SHA-256 checked against `SHA256SUMS`; running them again upgrades. Options `-Version`/`--version`, `--prefix` (Linux).
+- Uninstall and purge: `-Uninstall`/`--uninstall` remove the programs and never touch vaults or sync state; `-Purge`/`--purge` also remove the sync state folder after a confirmation. On Windows there is also an entry in «Installed apps».
+- Release workflow `.github/workflows/release.yml`: a `v*` tag builds the Windows zip and the Linux tarball, writes `SHA256SUMS` and creates a draft release with the installers attached.
+
 ### Changed
 
+- The Linux archive ships every font licence file, as the Windows zip does.
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).
 - New logo and icon: a side-view brain with an orbit on the dark tile (window, taskbar, `neurospace.exe`, welcome screen, README).
 
