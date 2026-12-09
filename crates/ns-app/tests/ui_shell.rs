@@ -79,7 +79,7 @@ fn should_open_vault_from_path_field() {
     });
     harness.run();
     harness.get_by_label("my-vault");
-    let saved = Settings::load(&dir.path().join("app.json"));
+    let saved = Settings::load(&dir.path().join("app.json")).0;
     assert_eq!(saved.last_vault, Some(vault));
 }
 
@@ -142,7 +142,11 @@ fn should_use_opaque_material_when_reduce_transparency_is_on() {
     harness.get_by_label("Reduce transparency").click();
     harness.run();
     assert_eq!(harness.state().material(), Material::Opaque);
-    assert!(Settings::load(&dir.path().join("app.json")).reduce_transparency);
+    assert!(
+        Settings::load(&dir.path().join("app.json"))
+            .0
+            .reduce_transparency
+    );
 }
 
 #[test]
@@ -153,7 +157,7 @@ fn should_change_zoom_with_keyboard_and_remember_it() {
         harness.run();
     }
     assert!((harness.ctx.zoom_factor() - 1.2).abs() < 1e-4);
-    assert!((Settings::load(&dir.path().join("app.json")).zoom - 1.2).abs() < 1e-4);
+    assert!((Settings::load(&dir.path().join("app.json")).0.zoom - 1.2).abs() < 1e-4);
 }
 
 #[test]
@@ -278,4 +282,90 @@ fn should_keep_side_panels_within_thirty_percent_of_a_small_zoomed_window() {
         right_edge >= 0.7 * width,
         "right panel too wide: {right_edge} of {width}"
     );
+}
+
+/// Options whose saved settings remember `recent` and reopen nothing.
+fn recent_options(dir: &TempDir, recent: Vec<PathBuf>) -> AppOptions {
+    let settings_path = dir.path().join("app.json");
+    let settings = Settings {
+        recent_vaults: recent,
+        ..Settings::default()
+    };
+    settings.save(&settings_path).unwrap();
+    AppOptions {
+        settings_path,
+        state_base: dir.path().join("state"),
+        vault: None,
+    }
+}
+
+#[test]
+fn welcome_should_list_recent_vaults_and_open_one_on_click() {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let dir = tempfile::tempdir().unwrap();
+    let mut harness = harness_from(recent_options(&dir, vec![vault]));
+    harness.run();
+    assert_eq!(harness.state().screen_name(), "welcome");
+    harness.get_by_label("my-vault").click();
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+}
+
+#[test]
+fn welcome_should_mark_a_missing_recent_vault_not_found() {
+    let scratch = tempfile::tempdir().unwrap();
+    let gone = scratch.path().join("gone-vault");
+    let dir = tempfile::tempdir().unwrap();
+    let mut harness = harness_from(recent_options(&dir, vec![gone]));
+    harness.run();
+    harness.get_by_label("gone-vault (not found)");
+}
+
+#[test]
+fn welcome_should_forget_a_missing_recent_vault_when_removed() {
+    let scratch = tempfile::tempdir().unwrap();
+    let gone = scratch.path().join("gone-vault");
+    let dir = tempfile::tempdir().unwrap();
+    let mut harness = harness_from(recent_options(&dir, vec![gone]));
+    harness.run();
+    harness
+        .get_by_label("Remove gone-vault from recent vaults")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label_contains("gone-vault").is_none());
+    let saved = Settings::load(&dir.path().join("app.json")).0;
+    assert!(saved.recent_vaults.is_empty());
+}
+
+#[test]
+fn welcome_should_show_retry_after_a_failed_reopen() {
+    let scratch = tempfile::tempdir().unwrap();
+    let target = scratch.path().join("later-vault");
+    fs::write(&target, "a file, not a folder").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("app.json");
+    let settings = Settings {
+        last_vault: Some(target.clone()),
+        ..Settings::default()
+    };
+    settings.save(&settings_path).unwrap();
+    let mut harness = harness_from(AppOptions {
+        settings_path,
+        state_base: dir.path().join("state"),
+        vault: None,
+    });
+    run_until(&mut harness, "failed reopen", |app| {
+        app.screen_name() == "welcome" && app.welcome_error().is_some()
+    });
+    harness.run();
+    harness.get_by_label_contains("Could not open the vault");
+    harness.get_by_label("Retry");
+    fs::remove_file(&target).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    harness.get_by_label("Retry").click();
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
 }

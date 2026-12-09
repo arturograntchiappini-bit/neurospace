@@ -11,6 +11,12 @@ pub struct WelcomeForm {
     pub path: String,
     /// Why the last attempt to open a vault failed.
     pub error: Option<String>,
+    /// The vault whose opening failed, so Retry can try it again.
+    pub failed: Option<PathBuf>,
+    /// A note for the user that is not an error, such as an unusable settings file.
+    pub notice: Option<String>,
+    /// Which recent vaults no longer exist; `None` until the first look.
+    missing: Option<Vec<PathBuf>>,
     picker: Option<Job<Option<PathBuf>>>,
 }
 
@@ -22,6 +28,22 @@ impl WelcomeForm {
         wake: impl Fn() + Send + 'static,
     ) {
         self.picker = Some(Job::spawn(pick, wake));
+    }
+
+    /// Looks at the disk once, not on every frame, for which of `recent` no longer exist.
+    pub fn check_recent(&mut self, recent: &[PathBuf]) {
+        self.missing
+            .get_or_insert_with(|| recent.iter().filter(|p| !p.is_dir()).cloned().collect());
+    }
+
+    /// Whether `check_recent` found `path` missing.
+    pub fn is_missing(&self, path: &PathBuf) -> bool {
+        self.missing.as_ref().is_some_and(|m| m.contains(path))
+    }
+
+    /// Makes the next `is_missing` look at the disk again.
+    pub fn forget_missing(&mut self) {
+        self.missing = None;
     }
 
     /// Forgets a dialog still open: a folder it returns later is not opened.

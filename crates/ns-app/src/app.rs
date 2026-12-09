@@ -12,6 +12,7 @@ use eframe::egui::{
 use ns_core::Result as CoreResult;
 use raw_window_handle::HasWindowHandle;
 
+use crate::log;
 use crate::platform;
 use crate::state::sync_panel::SyncControl;
 use crate::state::welcome::WelcomeForm;
@@ -27,7 +28,7 @@ use crate::ui::logo::Logo;
 use crate::ui::menu::{self, MenuOutcome};
 use crate::ui::shell::{self, Sidebars, Strip, TopBar, TopBarOutcome};
 use crate::ui::theme::{self, Material, Palette};
-use crate::ui::welcome;
+use crate::ui::welcome::{self, WelcomeAction, WelcomeInputs};
 use crate::ui::{dialogs, inspector, quick_open, sidebar};
 
 /// One-time setup of a context: fonts, the styles of both themes and the zoom-key rule.
@@ -127,7 +128,7 @@ impl NeurospaceApp {
 
     fn with_factory(ctx: &Context, options: AppOptions, factory: ControlFactory) -> NeurospaceApp {
         prepare_context(ctx);
-        let settings = Settings::load(&options.settings_path);
+        let (settings, notice) = load_settings(&options.settings_path);
         let start = options.vault.or_else(|| settings.last_vault.clone());
         let mut app = NeurospaceApp {
             ctx: ctx.clone(),
@@ -144,6 +145,7 @@ impl NeurospaceApp {
             close_warning: None,
             sync: SyncHost::new(factory),
         };
+        app.welcome.notice = notice;
         app.sync_context(ctx);
         if let Some(path) = start {
             app.open_vault(path);
@@ -289,7 +291,7 @@ impl NeurospaceApp {
 
     fn save_settings(&mut self) {
         if let Err(error) = self.settings.save(&self.settings_path) {
-            eprintln!("neurospace: could not save settings: {error}");
+            log::record(&format!("could not save settings: {error}"));
             let notice = Notice::error(format!("Could not save settings: {error}"));
             self.notices.post(notice, Instant::now());
         }
@@ -323,8 +325,8 @@ impl NeurospaceApp {
             Poll::Ready(Ok((workspace, reloader))) => {
                 self.finish_opening(path, workspace, reloader);
             }
-            Poll::Ready(Err(error)) => self.fail_opening(&error.to_string()),
-            Poll::Lost => self.fail_opening("the opening stopped unexpectedly"),
+            Poll::Ready(Err(error)) => self.fail_opening(path, &error.to_string()),
+            Poll::Lost => self.fail_opening(path, "the opening stopped unexpectedly"),
         }
     }
 
@@ -340,7 +342,8 @@ impl NeurospaceApp {
             reloader: self.keep_reloader(reloader),
             ..VaultView::default()
         };
-        self.settings.last_vault = Some(path);
+        self.settings.last_vault = Some(path.clone());
+        self.settings.remember_vault(path);
         self.save_settings();
         self.screen = Screen::Vault(Box::new(workspace));
     }
@@ -360,15 +363,35 @@ impl NeurospaceApp {
         }
     }
 
-    fn fail_opening(&mut self, reason: &str) {
+    fn fail_opening(&mut self, path: PathBuf, reason: &str) {
+        log::record(&format!(
+            "could not open the vault {}: {reason}",
+            path.display()
+        ));
+        self.welcome.failed = Some(path);
+        self.welcome.forget_missing();
         self.welcome.error = Some(format!("Could not open the vault: {reason}"));
         self.sync.stop_for_leaving();
         self.screen = Screen::Welcome;
     }
 
     fn show_welcome(&mut self, ui: &mut Ui, palette: &Palette) {
-        if let Some(path) = welcome::show(ui, palette, &mut self.welcome, &self.logo) {
-            self.open_vault(path);
+        let recent = &self.settings.recent_vaults;
+        match welcome::show(
+            ui,
+            palette,
+            &mut self.welcome,
+            WelcomeInputs {
+                logo: &self.logo,
+                recent,
+            },
+        ) {
+            Some(WelcomeAction::Open(path)) => self.open_vault(path),
+            Some(WelcomeAction::Forget(path)) => {
+                self.settings.forget_vault(&path);
+                self.save_settings();
+            }
+            None => {}
         }
     }
 
@@ -551,7 +574,7 @@ impl NeurospaceApp {
         });
         // Leaving and closing may leave nothing on screen to show where the text went.
         for text in self.post_workspace_notices() {
-            eprintln!("neurospace: {text}");
+            log::record(&text);
         }
         saved
     }
@@ -564,12 +587,12 @@ impl NeurospaceApp {
         };
         match workspace.write_recovered(&self.state_base) {
             None => {}
-            Some(Ok(path)) => eprintln!(
-                "neurospace: your unsaved text was written to {}",
+            Some(Ok(path)) => log::record(&format!(
+                "your unsaved text was written to {}",
                 path.display()
-            ),
+            )),
             Some(Err(error)) => {
-                eprintln!("neurospace: your unsaved text could not be kept: {error}")
+                log::record(&format!("your unsaved text could not be kept: {error}"));
             }
         }
     }
@@ -706,6 +729,19 @@ fn theme_preference(choice: ThemeChoice) -> ThemePreference {
     }
 }
 
+/// Loads `app.json`; when it is unusable the reason goes to the log and the user gets a notice.
+fn load_settings(path: &Path) -> (Settings, Option<String>) {
+    let (settings, unusable) = Settings::load(path);
+    let Some(reason) = unusable else {
+        return (settings, None);
+    };
+    log::record(&format!(
+        "app.json is not usable, starting afresh: {reason}"
+    ));
+    let notice = "Your saved settings could not be read; defaults are in use.";
+    (settings, Some(notice.to_owned()))
+}
+
 impl eframe::App for NeurospaceApp {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.sync_material(&*frame, ui.ctx().theme());
@@ -716,7 +752,7 @@ impl eframe::App for NeurospaceApp {
     /// for. Nothing is drawn any more, so a failure goes to stderr.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Err(text) = self.flush() {
-            eprintln!("neurospace: {text}");
+            log::record(&text);
             self.write_recovered_text();
         }
         self.sync.shut_down();

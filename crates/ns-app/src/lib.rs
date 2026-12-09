@@ -1,6 +1,7 @@
 //! Neurospace desktop application: state in `state`, drawing in `ui`.
 
 pub mod app;
+pub mod log;
 pub mod platform;
 pub mod state;
 pub mod sync_control;
