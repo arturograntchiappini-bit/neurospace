@@ -47,3 +47,13 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+  scripts-windows:
+    name: install.ps1 test (Windows PowerShell 5.1)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test scripts/install.ps1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/install_ps1_test.ps1
