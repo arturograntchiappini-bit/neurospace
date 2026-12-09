@@ -59,7 +59,8 @@ function Test-OneOfEach {
     Assert ((Get-PathCount) -eq 1) "exactly one PATH entry" ("path file: " + [IO.File]::ReadAllText($pathFile))
     Assert (@(Get-ChildItem (Split-Path $lnk) -Filter 'Neurospace*.lnk').Count -eq 1) 'exactly one shortcut'
     Assert (@(Get-ChildItem (Split-Path $keyPath) ).Count -eq 1) 'exactly one uninstall key'
-    Assert (-not (Test-Path "$dir.old") -and -not (Test-Path "$dir.new")) 'no .old/.new leftovers'
+    $left = @(Get-ChildItem (Split-Path $dir) -Force | Where-Object { $_.Name -ne 'Neurospace' } | ForEach-Object { $_.Name })
+    Assert ($left.Count -eq 0) 'no .old/.new leftovers' ("found: " + ($left -join ', ') + "; inside .old: " + (@(Get-ChildItem "$dir.old" -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) -join ', '))
 }
 
 try {

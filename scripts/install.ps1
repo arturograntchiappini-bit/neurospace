@@ -198,7 +198,11 @@ function Uninstall-Ns($p, [bool]$purge) {
         if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     }
     # Renaming first fails cleanly when a file is locked, before anything else is removed.
-    if (Test-Path -LiteralPath $p.Dir) { Move-Item -LiteralPath $p.Dir -Destination $old }
+    # Directory.Move is one atomic rename on the same volume; Move-Item can fall back to copy+delete and leave a partial .old.
+    if (Test-Path -LiteralPath $p.Dir) {
+        try { [IO.Directory]::Move($p.Dir, $old) }
+        catch { throw "cannot remove $($p.Dir), a file in it is in use: close Neurospace and any window open in that folder ($($_.Exception.Message))" }
+    }
     if (Test-Path -LiteralPath $p.Lnk) { Remove-Item -LiteralPath $p.Lnk -Force }
     if (Test-Path -LiteralPath $p.Key) { Remove-Item -LiteralPath $p.Key -Recurse -Force }
     Update-NsPath $p $p.Dir $false
