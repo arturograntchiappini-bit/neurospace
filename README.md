@@ -116,10 +116,10 @@ irm https://github.com/arturograntchiappini-bit/neurospace/releases/latest/downl
 **Linux** (x86_64, glibc 2.31 or newer):
 
 ```sh
-curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
 ```
 
-While the repository is private, the download needs a signed-in account with access, so use the manual install below. The one-liners work from the first 1.1 release on.
+The one-liners download the latest release, so they work once v1.1.0 is published as the latest release (v0.1.0 is a pre-release, which `latest` skips); until then, use the manual install below.
 
 **What the script does**
 
@@ -128,14 +128,14 @@ While the repository is private, the download needs a signed-in account with acc
 - Linux: installs `neurospace` and `ns` to `~/.local/bin`, the desktop entry (with the full path of the program) to `~/.local/share/applications` and the icon to `~/.local/share/icons`. It prints a hint if `~/.local/bin` is not on your `PATH`.
 - Upgrade: run the same command again. It installs the latest release over the old one and keeps your vaults and sync state.
 
-To pick a version or a Linux prefix, pass options. Linux: `curl -fsSL <url> | sh -s -- --version 1.1.0 --prefix "$HOME/.local"` (`--prefix` takes an absolute path). Windows, which cannot pass parameters through a pipe, reads environment variables: `$env:NEUROSPACE_VERSION = '1.1.0'` before the `irm` line. To pass parameters instead, save the script and run `.\install.ps1 -Version 1.1.0`.
+To pick a version or a Linux prefix, pass options. Linux: `curl --proto '=https' --tlsv1.2 -fsSL <url> | sh -s -- --version 1.1.0 --prefix "$HOME/.local"` (`--prefix` takes an absolute path). Windows, which cannot pass parameters through a pipe, reads environment variables: `$env:NEUROSPACE_VERSION = '1.1.0'` before the `irm` line (the script clears `NEUROSPACE_VERSION`, `NEUROSPACE_UNINSTALL` and `NEUROSPACE_PURGE` from your session once it has read them). To pass parameters instead, save the script and run `.\install.ps1 -Version 1.1.0`.
 
 **Uninstall**
 
 - Windows: «Settings» → «Installed apps» → Neurospace → Uninstall, or run the `irm` line after `$env:NEUROSPACE_UNINSTALL = '1'`, or `.\install.ps1 -Uninstall`.
-- Linux: `curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh -s -- --uninstall`. If you installed with `--prefix`, pass the same `--prefix` again.
+- Linux: `curl --proto '=https' --tlsv1.2 -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh -s -- --uninstall`. If you installed with `--prefix`, pass the same `--prefix` again.
 
-Uninstall removes the programs, shortcut or desktop entry, icon and, on Windows, the `PATH` entry, and never touches your vaults or the sync state. `--purge` (Linux) or `-Purge` / `$env:NEUROSPACE_PURGE = '1'` (Windows) also removes the sync state folder (`%LOCALAPPDATA%\neurospace`; on Linux `${XDG_DATA_HOME:-~/.local/share}/neurospace`) after you confirm in a terminal; it refuses to run without one.
+Uninstall removes the programs, shortcut or desktop entry, icon and, on Windows, the `PATH` entry, and never touches your vaults or the sync state. `--purge` (Linux) or `-Purge` / `$env:NEUROSPACE_PURGE = '1'` (Windows) also removes the state folder (`%LOCALAPPDATA%\neurospace`; on Linux `${XDG_DATA_HOME:-~/.local/share}/neurospace`), which holds the sync state and any recovered unsaved text (`recovered/`), after you confirm in a terminal; it refuses to run without one.
 
 **Unsigned binaries.** The programs and the scripts are not code-signed. Windows SmartScreen may warn about `neurospace.exe` on first run («More info» → «Run anyway»). The checksum in `SHA256SUMS` comes from the same release, so it detects a corrupted download, not a tampered release; read the script first if you want (`install.ps1` and `install.sh` are in [`scripts`](scripts)).
 
@@ -143,7 +143,7 @@ Releases are built by CI: pushing a `v*` tag runs [`.github/workflows/release.ym
 
 ### Manual install
 
-1. Download the release asset for your system from the [v0.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0) (while the repository is private, this needs a signed-in account with access):
+1. Download the release asset for your system from the [v0.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0):
 
    | System | Asset | Contents |
    | --- | --- | --- |
