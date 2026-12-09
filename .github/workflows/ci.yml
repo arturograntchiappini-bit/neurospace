@@ -57,3 +57,12 @@ jobs:
       - name: Test scripts/install.ps1
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/install_ps1_test.ps1
+
+  scripts-linux:
+    name: release notes test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test scripts/release-notes.sh
+        run: sh scripts/tests/release_notes_test.sh

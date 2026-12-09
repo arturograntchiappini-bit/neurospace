@@ -128,6 +128,7 @@ try {
         Use-Release $r1
         $res = Invoke-Install @()
         Assert ($res.Code -ne 0 -and $res.Out.Contains($msgBusy)) 'running ns.exe refuses with the exact message'
+        Assert ($res.Out -match 'ns\.exe') 'the message names the running program'
         Assert ((Get-Hash "$dir\ns.exe") -eq $busyHash) 'nothing changed while in use'
     } finally {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -140,6 +141,15 @@ try {
     $res = Invoke-Install @('-Purge')
     Assert ($res.Code -ne 0 -and $res.Out -match 'interactive') '-Purge (alone, implies uninstall) refuses without input'
     Assert ((Test-Path "$dir\ns.exe") -and (Test-Path "$state\sync.db")) '-Purge refusal removed nothing'
+
+    # A locked install folder: uninstall fails at the rename and leaves shortcut, key and PATH alone.
+    $held = [IO.File]::Open("$dir\README.md", 'Open', 'Read', 'None')
+    try {
+        $res = Invoke-Install @('-Uninstall')
+        Assert ($res.Code -ne 0) 'uninstall of a locked folder fails'
+    } finally { $held.Close() }
+    Assert ((Test-Path $dir) -and (Test-Path $lnk) -and (Test-Path $keyPath) -and (Get-PathCount) -eq 1) 'a failed uninstall left folder, shortcut, key and PATH in place'
+    Test-OneOfEach
 
     # -Uninstall removes everything but the state folder.
     $res = Invoke-Install @('-Uninstall')
@@ -154,6 +164,13 @@ try {
     Assert ($res.Code -eq 0) "iex install exits 0 ($($res.Out))"
     Assert ((Get-Hash "$dir\ns.exe") -eq (Get-Hash $stubA) -and (Test-Path "$dir\uninstall.ps1")) 'iex install put files and uninstall.ps1 in place'
     Test-OneOfEach
+
+    # Piped installs read NEUROSPACE_VERSION / _UNINSTALL / _PURGE, then clear them from the session.
+    $res = Invoke-Ps @('-Command', "`$env:NEUROSPACE_UNINSTALL = '1'; `$env:NEUROSPACE_VERSION = '1.0.0'; `$env:NEUROSPACE_PURGE = ''; Get-Content -Raw -LiteralPath '$script' | Invoke-Expression; Write-Output ('AFTER=[' + `$env:NEUROSPACE_UNINSTALL + '][' + `$env:NEUROSPACE_VERSION + ']')")
+    Assert ($res.Code -eq 0 -and -not (Test-Path $dir)) "iex with NEUROSPACE_UNINSTALL uninstalls ($($res.Out))"
+    Assert ($res.Out.Contains('AFTER=[][]')) 'the variables are cleared from the session' $res.Out
+    $res = Invoke-Ps @('-Command', "Get-Content -Raw -LiteralPath '$script' | Invoke-Expression")
+    Assert ($res.Code -eq 0 -and (Test-Path "$dir\uninstall.ps1")) "reinstall for the uninstall.ps1 check ($($res.Out))"
 
     # The installed uninstall.ps1 (what "Installed apps" runs) removes the install it lives in.
     $res = Invoke-Ps @('-File', "$dir\uninstall.ps1")

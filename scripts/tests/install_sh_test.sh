@@ -78,6 +78,22 @@ test_failures() {
     expect_fail_keeps_old "$W/mid" "valid SHA256SUMS but missing tarball"
 }
 
+# The icon cache is refreshed only when the user already has one (install and uninstall).
+test_icon_cache() {
+    gp="$W/gtk:$PATH"; mkdir -p "$W/gtk"; log="$W/gtk.log"; I="$W/ic prefix"
+    printf '#!/bin/sh\necho "$*" >> "%s"\n' "$log" > "$W/gtk/gtk-update-icon-cache"
+    chmod +x "$W/gtk/gtk-update-icon-cache"
+    ( PATH=$gp; inst --prefix "$I" ) >/dev/null || fail "install with gtk shim failed"
+    [ ! -e "$log" ] || fail "icon cache refreshed although none existed"
+    : > "$I/share/icons/hicolor/icon-theme.cache"
+    ( PATH=$gp; inst --prefix "$I" ) >/dev/null || fail "reinstall with gtk shim failed"
+    grep -Fq "$I/share/icons/hicolor" "$log" || fail "existing icon cache not refreshed on install"
+    rm -f "$log"
+    ( PATH=$gp; inst --prefix "$I" --uninstall ) >/dev/null || fail "uninstall with gtk shim failed"
+    grep -Fq "$I/share/icons/hicolor" "$log" || fail "existing icon cache not refreshed on uninstall"
+    pass "icon cache refreshed only when it exists"
+}
+
 test_refusals() {
     mkdir -p "$W/shim"; shimpath="$W/shim:$PATH"
     printf '#!/bin/sh\necho aarch64\n' > "$W/shim/uname"
@@ -124,7 +140,7 @@ run_inside() {
     H="$W/home dir"; mkdir -p "$H"
     mk_release 9.9.9 "$W/rel"; mk_release 9.9.10 "$W/rel2"
     REL=$W/rel
-    test_install; test_upgrade; test_failures; test_version_and_prefix; test_refusals; test_purge_no_tty; test_uninstall
+    test_install; test_upgrade; test_icon_cache; test_failures; test_version_and_prefix; test_refusals; test_purge_no_tty; test_uninstall
     echo "PASS"
 }
 

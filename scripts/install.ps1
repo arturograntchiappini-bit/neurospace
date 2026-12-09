@@ -81,7 +81,17 @@ function Assert-NsNotRunning([string]$dir) {
     $prefix = $dir.TrimEnd('\') + '\'
     $busy = @(Get-Process -Name neurospace, ns -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
-    if ($busy.Count -gt 0) { throw 'Close Neurospace and run the command again' }
+    if ($busy.Count -gt 0) {
+        $names = ($busy | ForEach-Object { $_.ProcessName + '.exe' } | Sort-Object -Unique) -join ', '
+        throw "Close Neurospace and run the command again ($names is running)"
+    }
+}
+
+# The download base: the test override, else the release of VER, else the latest release.
+function Get-NsBase([string]$ver) {
+    if ($env:NEUROSPACE_BASE_URL) { return $env:NEUROSPACE_BASE_URL }
+    if ($ver) { return "$NsRepoUrl/download/v$ver" }
+    return "$NsRepoUrl/latest/download"
 }
 
 # Get-NsVerified BASE VER TMP: download the zip into TMP, check it against SHA256SUMS; returns the version.
@@ -94,6 +104,7 @@ function Get-NsVerified([string]$base, [string]$ver, [string]$tmp) {
     if (-not $ver) { throw 'SHA256SUMS lists no Windows zip' }
     if ($ver -notmatch $NsVerRe) { throw "invalid version '$ver' in SHA256SUMS" }
     $name = "neurospace-$ver-windows-x86_64.zip"
+    $base = Get-NsBase $ver   # pin to the resolved version so a release published meanwhile cannot mix assets
     Get-NsFile $base $name (Join-Path $tmp $name)
     $want = $null
     foreach ($l in $sums) { if ($l -match '^([0-9a-fA-F]{64}) [ *](.+?)\s*$' -and $Matches[2] -eq $name) { $want = $Matches[1]; break } }
@@ -145,14 +156,12 @@ function Install-NsFiles($p, [string]$src, [string]$self) {
 }
 
 function Install-Ns($p, [string]$ver) {
-    $base = $env:NEUROSPACE_BASE_URL
-    if (-not $base) {
-        if ($ver) { $base = "$NsRepoUrl/download/v$ver" } else { $base = "$NsRepoUrl/latest/download" }
-    }
+    $base = Get-NsBase $ver
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('neurospace-install-' + [guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $tmp)
     try {
         $ver = Get-NsVerified $base $ver $tmp
+        $base = Get-NsBase $ver
         $self = Join-Path $tmp 'install.ps1'
         if ($NsSelf) { Copy-Item -LiteralPath $NsSelf -Destination $self } else { Get-NsFile $base 'install.ps1' $self }
         Expand-Archive -LiteralPath (Join-Path $tmp "neurospace-$ver-windows-x86_64.zip") -DestinationPath (Join-Path $tmp 'x') -Force
@@ -176,7 +185,7 @@ function Confirm-NsPurge([string]$state) {
     if ([Console]::IsInputRedirected) {
         throw '-Purge needs an interactive confirmation: run it from a PowerShell window, not from a pipe or a script'
     }
-    if ((Read-Host "Delete the sync state folder $state ? Type yes to confirm") -ne 'yes') {
+    if ((Read-Host "Delete the state folder $state (sync state and recovered unsaved text) ? Type yes to confirm") -ne 'yes') {
         throw 'not confirmed: nothing was removed'
     }
 }
@@ -184,12 +193,16 @@ function Confirm-NsPurge([string]$state) {
 function Uninstall-Ns($p, [bool]$purge) {
     Assert-NsNotRunning $p.Dir
     if ($purge) { Confirm-NsPurge $p.State }
-    foreach ($d in $p.Dir, "$($p.Dir).new", "$($p.Dir).old") {
+    $old = "$($p.Dir).old"
+    foreach ($d in "$($p.Dir).new", $old) {
         if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     }
+    # Renaming first fails cleanly when a file is locked, before anything else is removed.
+    if (Test-Path -LiteralPath $p.Dir) { Move-Item -LiteralPath $p.Dir -Destination $old }
     if (Test-Path -LiteralPath $p.Lnk) { Remove-Item -LiteralPath $p.Lnk -Force }
     if (Test-Path -LiteralPath $p.Key) { Remove-Item -LiteralPath $p.Key -Recurse -Force }
     Update-NsPath $p $p.Dir $false
+    Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     if ($purge) {
         if (Test-Path -LiteralPath $p.State) { Remove-Item -LiteralPath $p.State -Recurse -Force }
         Write-Host "Removed Neurospace and $($p.State)."
@@ -220,6 +233,7 @@ function Invoke-NsMain([string]$ver, [bool]$uninstall, [bool]$purge) {
         if (-not $ver) { $ver = $env:NEUROSPACE_VERSION }
         if ($env:NEUROSPACE_UNINSTALL -eq '1') { $uninstall = $true }
         if ($env:NEUROSPACE_PURGE -eq '1') { $purge = $true }
+        Remove-Item Env:NEUROSPACE_VERSION, Env:NEUROSPACE_UNINSTALL, Env:NEUROSPACE_PURGE -ErrorAction SilentlyContinue
         if ($purge) { $uninstall = $true }   # like install.sh: --purge implies --uninstall
         if ($NsSelf -and (Split-Path -Leaf $NsSelf) -eq 'uninstall.ps1') { $uninstall = $true }
         if ($ver -and $ver -notmatch $NsVerRe) { throw "invalid version '$ver' (expected X.Y.Z)" }

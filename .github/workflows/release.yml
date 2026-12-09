@@ -87,9 +87,9 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - name: Build in rust:1-bullseye
+      - name: Build in rust:1.98-bullseye
         run: >
-          docker run --rm -v "$PWD":/src -w /src rust:1-bullseye
+          docker run --rm -v "$PWD":/src -w /src rust:1.98-bullseye
           sh -c 'git config --global --add safe.directory /src && sh scripts/linux-release.sh'
 
       - uses: actions/upload-artifact@v4

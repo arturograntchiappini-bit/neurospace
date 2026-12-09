@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install, upgrade or remove Neurospace for the current user (no root).
-#   curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
+#   curl --proto '=https' --tlsv1.2 -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
 # Options: --version X.Y.Z   --uninstall   --purge   --prefix DIR (default ~/.local)
 # Test-only: NEUROSPACE_BASE_URL overrides the download base; a file:// base is copied with cp.
 set -eu
@@ -14,7 +14,7 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 fetch() {
     case $1 in
         file://*) cp "${1#file://}" "$2" ;;
-        *) if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"
+        *) if command -v curl >/dev/null 2>&1; then curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
            elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
            else die "need curl or wget"; fi ;;
     esac || die "download failed: $1"
@@ -43,6 +43,13 @@ verify() {
     elif command -v shasum >/dev/null 2>&1; then
         (cd "$1" && shasum -a 256 -c one.sum >/dev/null 2>&1) || die "checksum mismatch for $2: nothing was installed"
     else die "need sha256sum or shasum"; fi
+}
+
+# refresh_icons PREFIX: only when the user already has an icon cache (creating one would hide system icons).
+refresh_icons() {
+    if [ -f "$1/share/icons/hicolor/icon-theme.cache" ]; then
+        gtk-update-icon-cache -f -t "$1/share/icons/hicolor" >/dev/null 2>&1 || true
+    fi
 }
 
 # put MODE SRC DEST: copy to a temporary name beside DEST, then rename over it.
@@ -98,7 +105,7 @@ do_install() {
     write_desktop "$src/neurospace.desktop" "$2/share/applications/neurospace.desktop" "$2/bin"
     put 644 "$src/neurospace.png" "$2/share/icons/hicolor/256x256/apps/neurospace.png"
     update-desktop-database "$2/share/applications" >/dev/null 2>&1 || true
-    gtk-update-icon-cache -f -t "$2/share/icons/hicolor" >/dev/null 2>&1 || true
+    refresh_icons "$2"
     echo "Installed Neurospace $ver in $2/bin (run: neurospace, or ns --help)"
     case ":${PATH:-}:" in *":$2/bin:"*) ;; *) echo "Add $2/bin to your PATH to run ns from any folder." ;; esac
 }
@@ -107,13 +114,14 @@ do_uninstall() {
     rm -f "$1/bin/neurospace" "$1/bin/ns" "$1/share/applications/neurospace.desktop" \
         "$1/share/icons/hicolor/256x256/apps/neurospace.png"
     update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
+    refresh_icons "$1"
     echo "Removed Neurospace from $1."
 }
 
 # confirm_purge: ask on the terminal; refuse without one.
 confirm_purge() {
     ( : </dev/tty ) 2>/dev/null || die "--purge needs an interactive confirmation: run it from a terminal"
-    printf 'Delete the sync state folder %s ? Type yes to confirm: ' "$STATE_DIR" >/dev/tty
+    printf 'Delete the sync state folder %s (sync state and recovered unsaved text) ? Type yes to confirm: ' "$STATE_DIR" >/dev/tty
     read -r answer </dev/tty || answer=""
     [ "$answer" = "yes" ] || die "not confirmed: nothing was removed"
 }
