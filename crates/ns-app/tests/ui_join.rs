@@ -107,3 +107,29 @@ fn welcome_join_should_show_the_error_and_stay_usable_when_the_input_is_bad() {
     assert!(!parent.exists());
     harness.get_by_label("Join");
 }
+
+#[test]
+fn welcome_join_should_not_send_join_and_should_report_it_when_the_new_vault_cannot_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let joins = Arc::new(Mutex::new(Vec::new()));
+    let options = AppOptions {
+        settings_path: dir.path().join("app.json"),
+        state_base: dir.path().join("state"),
+        vault: None,
+    };
+    let control = Box::new(Recorder(joins.clone()));
+    let app = NeurospaceApp::with_sync_control(&Context::default(), options, control);
+    let mut harness = harness_for(app);
+    harness.run();
+    let missing = dir.path().join("gone");
+    harness
+        .state_mut()
+        .open_vault_and_join(missing, Some(TICKET.to_owned()));
+    run_until(&mut harness, "join error", |app| app.join_error().is_some());
+    assert_eq!(harness.state().screen_name(), "welcome");
+    assert!(harness.state().welcome_error().is_none());
+    assert!(harness.query_by_label("Retry").is_none());
+    thread::sleep(Duration::from_millis(300));
+    harness.run();
+    assert!(joins.lock().unwrap().is_empty());
+}

@@ -74,11 +74,15 @@ impl SyncHost {
         ));
     }
 
-    /// Like `switch_to`, then sends `Request::Join(ticket)` once the worker is ready and opens the
-    /// Sync window to show the outcome.
-    pub fn switch_to_and_join(&mut self, path: &Path, ticket: String, ctx: &Context) {
-        self.switch_to(path, ctx);
+    /// Joins the group of `ticket` in the vault that was just switched to: sent at once when the
+    /// worker is ready, else as soon as it is, and the Sync window opens to show the outcome. Not
+    /// sent for a vault that is being left.
+    pub fn join(&mut self, ticket: String) {
         self.pending_join = Some(ticket);
+        if let Some(worker) = self.worker.take() {
+            self.send_pending_join(&worker);
+            self.worker = Some(worker);
+        }
     }
 
     /// The vault was closed or did not open: ask its engine to stop now, also when the worker is
@@ -168,13 +172,13 @@ impl SyncHost {
             Poll::Ready(Err(error)) => {
                 log::record(&format!("sync failed: {error}"));
                 self.panel.state = SyncState::Error(error);
-                self.window_open |= self.pending_join.take().is_some();
+                self.window_open |= self.pending_join.take().is_some() && !self.leaving;
             }
             Poll::Lost => {
                 log::record("sync worker lost");
                 let lost = "sync stopped unexpectedly".to_owned();
                 self.panel.state = SyncState::Error(lost);
-                self.window_open |= self.pending_join.take().is_some();
+                self.window_open |= self.pending_join.take().is_some() && !self.leaving;
             }
         }
         self.starting = None;
@@ -336,6 +340,86 @@ mod tests {
             ]
         );
         assert!(host.panel.invite.is_none());
+    }
+
+    /// A control that records what it is asked to join.
+    struct Joiner(Log);
+
+    impl SyncControl for Joiner {
+        fn join(&mut self, ticket: &str) -> Result<(), String> {
+            self.0.lock().unwrap().push(format!("join {ticket}"));
+            Ok(())
+        }
+        fn stop(&mut self) {}
+        fn configured(&self) -> bool {
+            false
+        }
+        fn start(&mut self) -> Result<StartOutcome, String> {
+            Err("not used".into())
+        }
+        fn invite(&mut self) -> Result<String, String> {
+            Err("not used".into())
+        }
+        fn invite_code(&mut self) -> Result<(String, std::time::Instant), String> {
+            Err("not used".into())
+        }
+        fn invite_state(&mut self) -> Option<ns_sync::InviteState> {
+            None
+        }
+        fn cancel_invite(&mut self) {}
+        fn leave(&mut self) -> Result<(), String> {
+            Err("not used".into())
+        }
+        fn status(&mut self) -> EngineStatus {
+            EngineStatus::Unknown
+        }
+        fn set_mode(&mut self, _mode: NetMode) -> Result<StartOutcome, String> {
+            Err("not used".into())
+        }
+        fn mode(&self) -> NetMode {
+            NetMode::Internet
+        }
+    }
+
+    fn joining_host() -> (SyncHost, Log) {
+        let log = Log::default();
+        let recorded = log.clone();
+        let factory: ControlFactory =
+            Arc::new(move |_| Ok(Box::new(Joiner(recorded.clone())) as Box<dyn SyncControl>));
+        (SyncHost::new(factory), log)
+    }
+
+    #[test]
+    fn should_send_the_join_once_when_the_worker_is_ready_and_open_the_window() {
+        let (mut host, log) = joining_host();
+        let ctx = Context::default();
+        host.switch_to(Path::new("v"), &ctx);
+        host.join("T".to_owned());
+        wait_for_worker(&mut host, &ctx);
+        wait_until("the join", || {
+            host.poll(&ctx);
+            entries(&log).contains(&"join T".to_owned())
+        });
+        for _ in 0..5 {
+            host.poll(&ctx);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(entries(&log), ["join T"]);
+        assert!(host.window_open);
+    }
+
+    #[test]
+    fn should_not_send_the_join_when_the_vault_is_being_left() {
+        let (mut host, log) = joining_host();
+        let ctx = Context::default();
+        host.switch_to(Path::new("v"), &ctx);
+        host.stop_for_leaving();
+        host.join("T".to_owned());
+        wait_for_worker(&mut host, &ctx);
+        thread::sleep(Duration::from_millis(100));
+        host.poll(&ctx);
+        assert!(entries(&log).is_empty());
+        assert!(!host.window_open);
     }
 
     #[test]

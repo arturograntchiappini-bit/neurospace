@@ -4,10 +4,12 @@
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ns_sync::{
-    InviteInput, NetConfig, NetMode, REDEEM_TIMEOUT, RedeemOptions, StateDir, parse_invite_input,
-    redeem,
+    InviteInput, NetConfig, NetMode, REDEEM_TIMEOUT, RedeemOptions, StateDir, Ticket,
+    parse_invite_input, redeem,
 };
 
 use crate::log;
@@ -88,16 +90,23 @@ impl fmt::Debug for PreparedJoin {
     }
 }
 
-/// Redeems or parses `input`, makes the vault folder under `parent` and writes the network mode
-/// to its `config.json` under `state_base`. Blocking: for a background thread.
-pub fn prepare_join(
-    input: &str,
-    parent: &Path,
-    lan_only: bool,
-    state_base: &Path,
-) -> Result<PreparedJoin, String> {
-    let text = |error: ns_sync::SyncError| error.to_string();
-    let mode = if lan_only {
+/// What a join needs besides the cancel flag.
+#[derive(Clone)]
+pub struct JoinRequest {
+    /// The pasted invite code or ticket.
+    pub input: String,
+    /// The folder that will hold the new vault.
+    pub parent: PathBuf,
+    /// Whether to use only the local network.
+    pub lan_only: bool,
+    /// Where the sync state of the new vault is kept.
+    pub state_base: PathBuf,
+}
+
+/// Redeems or parses the input, makes the vault folder and writes the network mode to its
+/// `config.json`. Blocking: for a background thread. Once `cancel` is set, no folder is made.
+pub fn prepare_join(request: &JoinRequest, cancel: &AtomicBool) -> Result<PreparedJoin, String> {
+    let mode = if request.lan_only {
         NetMode::Lan
     } else {
         NetMode::Internet
@@ -106,8 +115,25 @@ pub fn prepare_join(
         mode,
         ..NetConfig::default()
     };
-    let (ticket, name) = match parse_invite_input(input).map_err(text)? {
-        InviteInput::Ticket(ticket) => (ticket, DEFAULT_NAME.to_owned()),
+    let (ticket, name) = ticket_and_name(&request.input, &config)?;
+    if cancel.load(Ordering::SeqCst) {
+        log::record("join cancelled");
+        return Err("cancelled".to_owned());
+    }
+    let (parent, base) = (&request.parent, &request.state_base);
+    let vault = create_vault(parent, &name, &config, base)?;
+    log::record(&format!("join: vault created at {}", vault.display()));
+    Ok(PreparedJoin {
+        vault,
+        ticket: ticket.to_string(),
+    })
+}
+
+/// The ticket of `input` and the folder name for it: redeems a code, parses a ticket.
+fn ticket_and_name(input: &str, config: &NetConfig) -> Result<(Ticket, String), String> {
+    let text = |error: ns_sync::SyncError| error.to_string();
+    match parse_invite_input(input).map_err(text)? {
+        InviteInput::Ticket(ticket) => Ok((ticket, DEFAULT_NAME.to_owned())),
         InviteInput::Code(code) => {
             let options = RedeemOptions {
                 config: config.clone(),
@@ -116,15 +142,9 @@ pub fn prepare_join(
             };
             let payload = redeem(&code, &options).map_err(text)?;
             log::record("join: redeemed");
-            (payload.ticket, sanitize_vault_name(&payload.vault_name))
+            Ok((payload.ticket, sanitize_vault_name(&payload.vault_name)))
         }
-    };
-    let vault = create_vault(parent, &name, &config, state_base)?;
-    log::record(&format!("join: vault created at {}", vault.display()));
-    Ok(PreparedJoin {
-        vault,
-        ticket: ticket.to_string(),
-    })
+    }
 }
 
 /// Makes the folder and saves `config` for it; removes the folder again if that fails.
@@ -161,6 +181,8 @@ pub struct JoinForm {
     /// Why the last attempt failed.
     pub error: Option<String>,
     job: Option<Job<Result<PreparedJoin, String>>>,
+    /// Set when the running job's result is no longer wanted.
+    cancel: Arc<AtomicBool>,
     picker: Option<Job<Option<PathBuf>>>,
 }
 
@@ -173,8 +195,15 @@ impl Default for JoinForm {
             lan_only: false,
             error: None,
             job: None,
+            cancel: Arc::new(AtomicBool::new(false)),
             picker: None,
         }
+    }
+}
+
+impl Drop for JoinForm {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
     }
 }
 
@@ -184,23 +213,40 @@ impl JoinForm {
         self.job.is_some()
     }
 
-    /// Runs the join on its own thread; `wake` repaints the UI when it ends.
+    /// Runs the join on its own thread; `wake` repaints the UI when it ends. Does nothing while
+    /// a join is already running.
     pub fn start(&mut self, state_base: PathBuf, wake: impl Fn() + Send + 'static) {
+        if self.job.is_some() {
+            return;
+        }
         self.error = None;
         let parent = self.parent.trim();
         if parent.is_empty() {
             self.error = Some("Choose a folder for shared vaults.".to_owned());
             return;
         }
-        let (input, parent, lan_only) = (self.input.clone(), PathBuf::from(parent), self.lan_only);
+        let request = JoinRequest {
+            input: self.input.clone(),
+            parent: PathBuf::from(parent),
+            lan_only: self.lan_only,
+            state_base,
+        };
+        self.cancel = Arc::new(AtomicBool::new(false));
+        let cancel = self.cancel.clone();
         let work = move || {
-            let result = prepare_join(&input, &parent, lan_only, &state_base);
+            let result = prepare_join(&request, &cancel);
             if let Err(error) = &result {
                 log::record(&format!("join failed: {error}"));
             }
             result
         };
         self.job = Some(Job::spawn(work, wake));
+    }
+
+    /// Forgets the join in progress: a folder it has not made yet is never made.
+    pub fn cancel(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.job = None;
     }
 
     /// Opens the folder dialog for the parent folder on its own thread.
@@ -239,7 +285,10 @@ impl JoinForm {
         let outcome = match self.job.as_ref()?.poll() {
             Poll::Running => return None,
             Poll::Ready(result) => result,
-            Poll::Lost => Err("joining stopped unexpectedly".to_owned()),
+            Poll::Lost => {
+                log::record("join failed: the job stopped unexpectedly");
+                Err("joining stopped unexpectedly".to_owned())
+            }
         };
         self.job = None;
         match outcome {
@@ -254,6 +303,8 @@ impl JoinForm {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use ns_sync::{NetMode, StateDir, Ticket};
 
     use super::*;
@@ -318,17 +369,59 @@ mod tests {
         ticket.to_string()
     }
 
+    fn request(parent: &Path, lan_only: bool, base: &Path) -> JoinRequest {
+        JoinRequest {
+            input: ticket_text(),
+            parent: parent.to_owned(),
+            lan_only,
+            state_base: base.to_owned(),
+        }
+    }
+
+    fn run(request: &JoinRequest) -> Result<PreparedJoin, String> {
+        prepare_join(request, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn should_hide_the_ticket_when_a_prepared_join_is_debugged() {
+        let prepared = PreparedJoin {
+            vault: PathBuf::from("v"),
+            ticket: "ns1/secret".to_owned(),
+        };
+        assert!(!format!("{prepared:?}").contains("secret"));
+    }
+
+    #[test]
+    fn join_job_should_create_nothing_when_cancelled_before_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (parent, base) = (dir.path().join("p"), dir.path().join("state"));
+        let cancelled = AtomicBool::new(true);
+        let error = prepare_join(&request(&parent, false, &base), &cancelled).unwrap_err();
+        assert_eq!(error, "cancelled");
+        assert!(!parent.exists());
+        assert!(!base.exists());
+    }
+
+    #[test]
+    fn join_job_should_remove_the_folder_when_the_settings_cannot_be_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (parent, base) = (dir.path().join("p"), dir.path().join("a-file"));
+        std::fs::write(&base, "x").unwrap();
+        assert!(run(&request(&parent, false, &base)).is_err());
+        assert!(!parent.join("Shared vault").exists());
+    }
+
     #[test]
     fn join_job_should_create_folder_and_config_from_a_ticket() {
         let dir = tempfile::tempdir().unwrap();
         let (parent, base) = (dir.path().join("Neurospace"), dir.path().join("state"));
-        let prepared = prepare_join(&ticket_text(), &parent, true, &base).unwrap();
+        let prepared = run(&request(&parent, true, &base)).unwrap();
         assert_eq!(prepared.vault, parent.join("Shared vault"));
         assert!(prepared.vault.is_dir());
         assert_eq!(prepared.ticket, ticket_text());
         let state = StateDir::for_vault_in(&base, &prepared.vault).unwrap();
         assert_eq!(state.config().unwrap().mode, NetMode::Lan);
-        let second = prepare_join(&ticket_text(), &parent, false, &base).unwrap();
+        let second = run(&request(&parent, false, &base)).unwrap();
         assert_eq!(second.vault, parent.join("Shared vault (2)"));
         let state = StateDir::for_vault_in(&base, &second.vault).unwrap();
         assert_eq!(state.config().unwrap().mode, NetMode::Internet);
@@ -340,7 +433,7 @@ mod tests {
         let parent = dir.path().join("a-file");
         std::fs::write(&parent, "x").unwrap();
         let base = dir.path().join("state");
-        let error = prepare_join(&ticket_text(), &parent, false, &base).unwrap_err();
+        let error = run(&request(&parent, false, &base)).unwrap_err();
         assert!(!error.is_empty());
         assert!(!error.contains("ns1/"));
         assert!(!parent.join("Shared vault").exists());
@@ -350,7 +443,9 @@ mod tests {
     fn join_job_should_fail_on_bad_input_before_touching_the_disk() {
         let dir = tempfile::tempdir().unwrap();
         let parent = dir.path().join("p");
-        let error = prepare_join("not a code", &parent, false, dir.path()).unwrap_err();
+        let mut bad = request(&parent, false, dir.path());
+        bad.input = "not a code".to_owned();
+        let error = run(&bad).unwrap_err();
         assert!(!error.is_empty());
         assert!(!parent.exists());
     }

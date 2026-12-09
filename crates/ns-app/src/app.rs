@@ -60,7 +60,12 @@ type Opened = CoreResult<(Workspace, CoreResult<Reloader>)>;
 
 enum Screen {
     Welcome,
-    Opening { path: PathBuf, job: Job<Opened> },
+    Opening {
+        path: PathBuf,
+        job: Job<Opened>,
+        /// The ticket to join with once the new vault is open.
+        join: Option<String>,
+    },
     Vault(Box<Workspace>),
 }
 
@@ -317,10 +322,12 @@ impl NeurospaceApp {
         self.open_vault_and_join(path, None);
     }
 
-    /// Opens `path`; with a ticket, the sync engine joins its group once it is ready.
-    fn open_vault_and_join(&mut self, path: PathBuf, ticket: Option<String>) {
+    /// Opens `path`; with a ticket, the sync engine joins its group once the vault is open.
+    /// `pub` for tests.
+    pub fn open_vault_and_join(&mut self, path: PathBuf, ticket: Option<String>) {
         let path = std::path::absolute(&path).unwrap_or(path);
         self.welcome.cancel_picker();
+        self.welcome.join.cancel();
         let (root, ctx) = (path.clone(), self.ctx.clone());
         let wake = ctx.clone();
         let job = Job::spawn(
@@ -332,25 +339,36 @@ impl NeurospaceApp {
             },
             move || ctx.request_repaint(),
         );
-        match ticket {
-            Some(ticket) => self.sync.switch_to_and_join(&path, ticket, &self.ctx),
-            None => self.sync.switch_to(&path, &self.ctx),
-        }
-        self.screen = Screen::Opening { path, job };
+        self.sync.switch_to(&path, &self.ctx);
+        self.screen = Screen::Opening {
+            path,
+            job,
+            join: ticket,
+        };
     }
 
     fn poll_opening(&mut self) {
-        let Screen::Opening { path, job } = &self.screen else {
+        let Screen::Opening { path, job, join } = &mut self.screen else {
             return;
         };
         let path = path.clone();
         match job.poll() {
             Poll::Running => {}
             Poll::Ready(Ok((workspace, reloader))) => {
+                let join = join.take();
                 self.finish_opening(path, workspace, reloader);
+                if let Some(ticket) = join {
+                    self.sync.join(ticket);
+                }
             }
-            Poll::Ready(Err(error)) => self.fail_opening(path, &error.to_string()),
-            Poll::Lost => self.fail_opening(path, "the opening stopped unexpectedly"),
+            Poll::Ready(Err(error)) => {
+                let joined = join.is_some();
+                self.fail_opening(path, &error.to_string(), joined);
+            }
+            Poll::Lost => {
+                let joined = join.is_some();
+                self.fail_opening(path, "the opening stopped unexpectedly", joined);
+            }
         }
     }
 
@@ -388,14 +406,23 @@ impl NeurospaceApp {
         }
     }
 
-    fn fail_opening(&mut self, path: PathBuf, reason: &str) {
+    /// A vault made for a join leaves no empty folder behind and reports the failure on the join
+    /// card: there is nothing to retry, the invite is spent only when the ticket was sent.
+    fn fail_opening(&mut self, path: PathBuf, reason: &str, joined: bool) {
         log::record(&format!(
             "could not open the vault {}: {reason}",
             path.display()
         ));
-        self.welcome.failed = Some(path);
         self.welcome.forget_missing();
-        self.welcome.error = Some(format!("Could not open the vault: {reason}"));
+        if joined {
+            // Fails when the folder holds anything: only an empty one is removed.
+            let _ = std::fs::remove_dir(&path);
+            let message = format!("Could not open the new vault: {reason}");
+            self.welcome.join.error = Some(message);
+        } else {
+            self.welcome.failed = Some(path);
+            self.welcome.error = Some(format!("Could not open the vault: {reason}"));
+        }
         self.sync.stop_for_leaving();
         self.screen = Screen::Welcome;
     }
@@ -403,6 +430,7 @@ impl NeurospaceApp {
     fn show_welcome(&mut self, ui: &mut Ui, palette: &Palette) {
         if let Some(prepared) = self.welcome.join.poll() {
             self.open_vault_and_join(prepared.vault, Some(prepared.ticket));
+            show_opening(ui);
             return;
         }
         let recent = &self.settings.recent_vaults;
