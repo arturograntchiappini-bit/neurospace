@@ -13,11 +13,13 @@ use iroh::{Endpoint, EndpointAddr, SecretKey};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::Notify;
-use tokio::time::timeout;
+use tokio::time::{timeout, timeout_at};
 
 use crate::error::{Result, SyncError};
 use crate::invite_code::InviteCode;
-use crate::invite_exchange::{INVITE_IDLE_TIMEOUT, InvitePayload, host_exchange, redeem_exchange};
+use crate::invite_exchange::{
+    INVITE_IDLE_TIMEOUT, InvitePayload, host_exchange_with_idle, redeem_exchange,
+};
 use crate::net::{bind_endpoint, net_error};
 use crate::state::{NetConfig, NetMode};
 
@@ -36,7 +38,8 @@ const RELAY_WAIT: Duration = Duration::from_secs(5);
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 /// After the exchange the host waits this long for the joiner to close first, so no byte is cut off.
 const CLOSE_GRACE: Duration = Duration::from_secs(2);
-const ROUTER_GRACE: Duration = Duration::from_secs(2);
+/// Budget for shutting down the router and its runtime on cancel or drop.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 const RUNTIME_GRACE: Duration = Duration::from_secs(1);
 const CLOSE_DONE: VarInt = VarInt::from_u32(0);
 
@@ -106,19 +109,21 @@ impl Shared {
 
     /// Runs one exchange on an accepted connection. `InviteNoAttempt` means nothing was received.
     async fn serve(&self, conn: &Connection) -> Result<()> {
-        let opened = timeout(INVITE_IDLE_TIMEOUT, conn.accept_bi()).await;
-        let Ok(Ok((send, recv))) = opened else {
-            return Err(SyncError::InviteNoAttempt);
-        };
-        let mut stream = Duplex { recv, send };
-        let exchange = host_exchange(&mut stream, &self.code, &self.payload);
-        let result = timeout(EXCHANGE_TIMEOUT, exchange)
-            .await
-            .unwrap_or_else(|_| Err(SyncError::Invite("the exchange timed out".to_string())));
-        if result.is_ok() {
+        let started = tokio::time::Instant::now();
+        let idle_deadline = started + INVITE_IDLE_TIMEOUT;
+        let run = async {
+            let opened = timeout_at(idle_deadline, conn.accept_bi()).await;
+            let Ok(Ok((send, recv))) = opened else {
+                return Err(SyncError::InviteNoAttempt);
+            };
+            let mut stream = Duplex { recv, send };
+            host_exchange_with_idle(&mut stream, &self.code, &self.payload, idle_deadline).await?;
             let _ = stream.shutdown().await;
-        }
-        result
+            Ok(())
+        };
+        timeout_at(started + EXCHANGE_TIMEOUT, run)
+            .await
+            .unwrap_or_else(|_| Err(SyncError::Invite("the exchange timed out".to_string())))
     }
 
     /// A spent attempt ends the invite; an idle connection leaves it waiting.
@@ -186,7 +191,7 @@ impl ProtocolHandler for InviteAcceptor {
             return Ok(());
         }
         let result = shared.serve(&conn).await;
-        if !matches!(result, Err(SyncError::InviteNoAttempt)) {
+        if result.is_ok() {
             let _ = timeout(CLOSE_GRACE, conn.closed()).await;
         }
         conn.close(CLOSE_DONE, b"done");
@@ -226,7 +231,7 @@ async fn end_invite(router: Router, shared: Arc<Shared>, lifetime: Duration) {
         () = shared.wake.notified() => {}
         () = tokio::time::sleep(lifetime) => { shared.claim(InviteState::Expired); }
     }
-    let _ = timeout(ROUTER_GRACE, router.shutdown()).await;
+    let _ = timeout(SHUTDOWN_GRACE, router.shutdown()).await;
     shared.publish();
 }
 
@@ -297,7 +302,7 @@ impl InviteHost {
         self.endpoint.addr().ip_addrs().copied().collect()
     }
 
-    /// Ends a waiting invite and closes its endpoint; blocks at most about 3 s. Safe to call again.
+    /// Ends a waiting invite and closes its endpoint; blocks at most 2 s. Safe to call again.
     pub fn cancel(&mut self) {
         self.shared.claim(InviteState::Cancelled);
         let Some(runtime) = self.runtime.take() else {
@@ -307,9 +312,10 @@ impl InviteHost {
             self.shared.publish();
             return runtime.shutdown_background();
         }
-        let stopping = async { timeout(ROUTER_GRACE, self.router.shutdown()).await };
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        let stopping = async { timeout(SHUTDOWN_GRACE, self.router.shutdown()).await };
         let _ = runtime.block_on(stopping);
-        runtime.shutdown_timeout(RUNTIME_GRACE);
+        runtime.shutdown_timeout(deadline.saturating_duration_since(Instant::now()));
         self.shared.publish();
     }
 }
@@ -507,6 +513,38 @@ mod tests {
         wait_for(&host, &InviteState::Joined);
     }
 
+    /// Connects to the host, opens a stream and resets it before sending any byte.
+    fn reset_before_first_byte(host: &InviteHost, code: &InviteCode) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let endpoint = crate::net::bind_endpoint(SecretKey::generate(), &lan(), &[])
+                .await
+                .unwrap();
+            let id = SecretKey::from_bytes(&code.rendezvous_key()).public();
+            let target = host
+                .addrs()
+                .into_iter()
+                .fold(EndpointAddr::new(id), EndpointAddr::with_ip_addr);
+            let conn = endpoint.connect(target, INVITE_ALPN).await.unwrap();
+            let (mut send, _recv) = conn.open_bi().await.unwrap();
+            send.reset(1u32.into()).unwrap();
+            let _ = timeout(Duration::from_secs(5), conn.closed()).await;
+            endpoint.close().await;
+        });
+    }
+
+    #[test]
+    fn should_not_spend_the_attempt_on_a_reset_stream() {
+        let (host, code) = host();
+        reset_before_first_byte(&host, &code);
+        assert_eq!(host.state(), InviteState::Waiting);
+        redeem(&code, &options(&host, 10)).unwrap();
+        wait_for(&host, &InviteState::Joined);
+    }
+
     #[test]
     fn should_expire() {
         let (host, code) =
@@ -542,6 +580,6 @@ mod tests {
         let (host, _code) = host();
         let started = Instant::now();
         drop(host);
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(started.elapsed() < Duration::from_millis(2500));
     }
 }

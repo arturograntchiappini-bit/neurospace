@@ -8,7 +8,7 @@ use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use serde::{Deserialize, Serialize};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 
 use crate::error::{Result, SyncError};
 use crate::invite_code::InviteCode;
@@ -44,18 +44,28 @@ impl fmt::Debug for InvitePayload {
 ///
 /// A wrong code from the joiner ends with [`SyncError::InviteWrongCode`] and nothing else sent.
 ///
-/// Attempt contract: [`SyncError::InviteNoAttempt`] means the joiner sent no first message within
-/// [`INVITE_IDLE_TIMEOUT`] (or closed before it), so the invite is unspent. Any other result
-/// after a first frame arrived means the attempt was spent.
+/// Attempt contract: [`SyncError::InviteNoAttempt`] means the joiner sent no byte within
+/// [`INVITE_IDLE_TIMEOUT`] (or closed or reset the stream before sending one), so the invite is
+/// unspent. Any other result after a byte arrived means the attempt was spent.
 pub async fn host_exchange<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     code: &InviteCode,
     payload: &InvitePayload,
 ) -> Result<()> {
+    host_exchange_with_idle(stream, code, payload, Instant::now() + INVITE_IDLE_TIMEOUT).await
+}
+
+/// Same as [`host_exchange`], sharing an existing `idle_deadline` from connection accept.
+pub(crate) async fn host_exchange_with_idle<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    code: &InviteCode,
+    payload: &InvitePayload,
+    idle_deadline: Instant,
+) -> Result<()> {
     if payload.vault_name.len() > MAX_VAULT_NAME {
         return Err(invite("vault name too long"));
     }
-    let key = host_handshake(stream, code).await?;
+    let key = host_handshake(stream, code, idle_deadline).await?;
     let wire = Wire {
         ticket: payload.ticket.to_string(),
         vault_name: payload.vault_name.clone(),
@@ -144,11 +154,9 @@ fn confirmed(frame: Option<&[u8]>, key: &[u8; 32], label: &[u8]) -> bool {
 async fn host_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     code: &InviteCode,
+    idle_deadline: Instant,
 ) -> Result<[u8; 32]> {
-    let first = timeout(INVITE_IDLE_TIMEOUT, read_frame(stream))
-        .await
-        .map_err(|_| SyncError::InviteNoAttempt)?;
-    let theirs = first?.ok_or(SyncError::InviteNoAttempt)?;
+    let theirs = read_first_frame(stream, idle_deadline).await?;
     let (state, message) = start(code);
     write_frame(stream, &message).await?;
     let key = finish(state, &theirs)?;
@@ -198,13 +206,38 @@ async fn write_frame<W: AsyncWrite + Unpin>(stream: &mut W, body: &[u8]) -> Resu
     stream.flush().await.map_err(io)
 }
 
+/// Reads the joiner's first frame before `idle_deadline`.
+/// Timeout, clean EOF, or an IO/reset error before the first byte mean no attempt was made.
+async fn read_first_frame<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    idle_deadline: Instant,
+) -> Result<Vec<u8>> {
+    let mut first = [0u8; 1];
+    let Ok(Ok(1)) = timeout_at(idle_deadline, stream.read(&mut first)).await else {
+        return Err(SyncError::InviteNoAttempt);
+    };
+    timeout_at(idle_deadline, read_frame_after_first(stream, first[0]))
+        .await
+        .unwrap_or_else(|_| Err(invite("the exchange timed out")))
+}
+
 /// Reads one frame; `None` when the stream ended before its first byte.
 async fn read_frame<R: AsyncRead + Unpin>(stream: &mut R) -> Result<Option<Vec<u8>>> {
     let io = |_| SyncError::Invite("the connection failed".into());
-    let mut prefix = [0u8; 4];
-    if stream.read(&mut prefix[..1]).await.map_err(io)? == 0 {
+    let mut first = [0u8; 1];
+    if stream.read(&mut first).await.map_err(io)? == 0 {
         return Ok(None);
     }
+    read_frame_after_first(stream, first[0]).await.map(Some)
+}
+
+/// Reads the rest of a frame whose first length byte was already received.
+async fn read_frame_after_first<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    first: u8,
+) -> Result<Vec<u8>> {
+    let io = |_| SyncError::Invite("the connection failed".into());
+    let mut prefix = [first, 0, 0, 0];
     stream.read_exact(&mut prefix[1..]).await.map_err(io)?;
     let len = u32::from_be_bytes(prefix) as usize;
     if len > INVITE_FRAME_MAX {
@@ -222,7 +255,7 @@ async fn read_frame<R: AsyncRead + Unpin>(stream: &mut R) -> Result<Option<Vec<u
     if body.len() < len {
         return Err(SyncError::Protocol("invite frame cut short".into()));
     }
-    Ok(Some(body))
+    Ok(body)
 }
 
 /// Like [`read_frame`], but a closed stream is an error with `closed` as its reason.
@@ -385,7 +418,8 @@ mod tests {
         let (mut host, mut joiner) = duplex(8192);
         let right = code("4821-tiger-lamp");
         let host_side = async {
-            let key = host_handshake(&mut host, &right).await?;
+            let key =
+                host_handshake(&mut host, &right, Instant::now() + INVITE_IDLE_TIMEOUT).await?;
             send_payload(&mut host, &key, br#"{"ticket":"ns1/bad"}"#).await
         };
         let (host_result, got) = tokio::join!(host_side, redeem_exchange(&mut joiner, &right),);
@@ -400,7 +434,8 @@ mod tests {
         let long =
             serde_json::json!({"ticket": TICKET, "vault_name": "v".repeat(MAX_VAULT_NAME + 1)});
         let host_side = async {
-            let key = host_handshake(&mut host, &right).await?;
+            let key =
+                host_handshake(&mut host, &right, Instant::now() + INVITE_IDLE_TIMEOUT).await?;
             send_payload(&mut host, &key, long.to_string().as_bytes()).await
         };
         let (_, got) = tokio::join!(host_side, redeem_exchange(&mut joiner, &right));
@@ -479,6 +514,91 @@ mod tests {
             matches!(result, Err(SyncError::InviteNoAttempt)),
             "{result:?}"
         );
+    }
+
+    /// Yields `prefix` bytes, then fails every read with `ConnectionReset`.
+    struct FailOnRead {
+        prefix: Vec<u8>,
+        pos: usize,
+    }
+
+    impl AsyncRead for FailOnRead {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            if self.pos < self.prefix.len() {
+                let n = (self.prefix.len() - self.pos).min(buf.remaining());
+                buf.put_slice(&self.prefix[self.pos..self.pos + n]);
+                self.pos += n;
+                return std::task::Poll::Ready(Ok(()));
+            }
+            let reset = std::io::ErrorKind::ConnectionReset.into();
+            std::task::Poll::Ready(Err(reset))
+        }
+    }
+
+    impl AsyncWrite for FailOnRead {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            data: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(data.len()))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn should_not_spend_the_attempt_on_a_reset_before_the_first_byte() {
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        let mut reset_empty = FailOnRead {
+            prefix: Vec::new(),
+            pos: 0,
+        };
+        let result = host_exchange(&mut reset_empty, &right, &pl).await;
+        assert!(
+            matches!(result, Err(SyncError::InviteNoAttempt)),
+            "{result:?}"
+        );
+        // After at least one byte arrived, a reset still spends the attempt.
+        let mut reset_partial = FailOnRead {
+            prefix: vec![0],
+            pos: 0,
+        };
+        let result = host_exchange(&mut reset_partial, &right, &pl).await;
+        assert!(matches!(result, Err(SyncError::Invite(_))), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_enforce_a_shared_idle_deadline_and_spend_on_partial_timeout() {
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        let started = Instant::now();
+        let deadline = started + INVITE_IDLE_TIMEOUT;
+        tokio::time::advance(Duration::from_secs(6)).await;
+        let (mut host, _silent) = duplex(8192);
+        let result = host_exchange_with_idle(&mut host, &right, &pl, deadline).await;
+        assert!(matches!(result, Err(SyncError::InviteNoAttempt)));
+        assert_eq!(started.elapsed(), INVITE_IDLE_TIMEOUT);
+        // Sending one byte then stalling spends the attempt when the idle deadline expires.
+        let (mut host, mut partial) = duplex(8192);
+        partial.write_all(&[0]).await.unwrap();
+        let result = host_exchange(&mut host, &right, &pl).await;
+        assert!(matches!(result, Err(SyncError::Invite(_))), "{result:?}");
     }
 
     #[tokio::test]
