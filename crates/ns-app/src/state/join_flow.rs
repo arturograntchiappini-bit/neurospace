@@ -73,6 +73,12 @@ pub fn default_join_parent(env: &dyn Fn(&str) -> Option<String>, windows: bool) 
     (!home.is_empty()).then(|| PathBuf::from(home).join("Neurospace"))
 }
 
+/// Removes `path` when it is an empty folder; anything else, a non-empty folder included, stays.
+pub fn remove_empty_folder(path: &Path) {
+    // `remove_dir` refuses a folder that holds anything, which is exactly the rule.
+    let _ = fs::remove_dir(path);
+}
+
 /// What the join job produced: the new vault and the ticket to join with.
 pub struct PreparedJoin {
     /// The vault folder, created and empty.
@@ -117,7 +123,6 @@ pub fn prepare_join(request: &JoinRequest, cancel: &AtomicBool) -> Result<Prepar
     };
     let (ticket, name) = ticket_and_name(&request.input, &config)?;
     if cancel.load(Ordering::SeqCst) {
-        log::record("join cancelled");
         return Err("cancelled".to_owned());
     }
     let (parent, base) = (&request.parent, &request.state_base);
@@ -163,8 +168,7 @@ fn create_vault(
     let saved =
         StateDir::for_vault_in(state_base, &vault).and_then(|state| state.save_config(config));
     if let Err(error) = saved {
-        // Fails when the folder is not empty, which is what we want: never remove other files.
-        let _ = fs::remove_dir(&vault);
+        remove_empty_folder(&vault);
         return Err(format!("could not save the network settings: {error}"));
     }
     Ok(vault)
@@ -380,6 +384,19 @@ mod tests {
 
     fn run(request: &JoinRequest) -> Result<PreparedJoin, String> {
         prepare_join(request, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn should_remove_an_empty_folder_and_keep_one_with_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (empty, full) = (dir.path().join("empty"), dir.path().join("full"));
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&full).unwrap();
+        std::fs::write(full.join("note.md"), "x").unwrap();
+        remove_empty_folder(&empty);
+        remove_empty_folder(&full);
+        assert!(!empty.exists());
+        assert!(full.join("note.md").is_file());
     }
 
     #[test]

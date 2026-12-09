@@ -14,6 +14,7 @@ use raw_window_handle::HasWindowHandle;
 
 use crate::log;
 use crate::platform;
+use crate::state::join_flow;
 use crate::state::sync_panel::SyncControl;
 use crate::state::welcome::WelcomeForm;
 use crate::state::{
@@ -407,7 +408,7 @@ impl NeurospaceApp {
     }
 
     /// A vault made for a join leaves no empty folder behind and reports the failure on the join
-    /// card: there is nothing to retry, the invite is spent only when the ticket was sent.
+    /// card: there is no Retry, because the invite is already used by then.
     fn fail_opening(&mut self, path: PathBuf, reason: &str, joined: bool) {
         log::record(&format!(
             "could not open the vault {}: {reason}",
@@ -415,8 +416,7 @@ impl NeurospaceApp {
         ));
         self.welcome.forget_missing();
         if joined {
-            // Fails when the folder holds anything: only an empty one is removed.
-            let _ = std::fs::remove_dir(&path);
+            join_flow::remove_empty_folder(&path);
             let message = format!("Could not open the new vault: {reason}");
             self.welcome.join.error = Some(message);
         } else {
@@ -425,6 +425,13 @@ impl NeurospaceApp {
         }
         self.sync.stop_for_leaving();
         self.screen = Screen::Welcome;
+    }
+
+    fn start_join(&mut self) {
+        let wake = self.ctx.clone();
+        let base = self.state_base.clone();
+        let wake = move || wake.request_repaint();
+        self.welcome.join.start(base, wake);
     }
 
     fn show_welcome(&mut self, ui: &mut Ui, palette: &Palette) {
@@ -444,13 +451,7 @@ impl NeurospaceApp {
             },
         ) {
             Some(WelcomeAction::Open(path)) => self.open_vault(path),
-            Some(WelcomeAction::Join) => {
-                let wake = self.ctx.clone();
-                let base = self.state_base.clone();
-                self.welcome
-                    .join
-                    .start(base, move || wake.request_repaint());
-            }
+            Some(WelcomeAction::Join) => self.start_join(),
             Some(WelcomeAction::Forget(path)) => {
                 self.settings.forget_vault(&path);
                 self.save_settings();

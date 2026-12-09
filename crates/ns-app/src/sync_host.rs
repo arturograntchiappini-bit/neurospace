@@ -78,6 +78,15 @@ impl SyncHost {
     /// worker is ready, else as soon as it is, and the Sync window opens to show the outcome. Not
     /// sent for a vault that is being left.
     pub fn join(&mut self, ticket: String) {
+        if self.leaving {
+            return;
+        }
+        if self.worker.is_none() && self.starting.is_none() {
+            // The worker already failed to start; its error is in the panel, so show it.
+            log::record("join failed: sync could not start");
+            self.window_open = true;
+            return;
+        }
         self.pending_join = Some(ticket);
         if let Some(worker) = self.worker.take() {
             self.send_pending_join(&worker);
@@ -406,6 +415,22 @@ mod tests {
         }
         assert_eq!(entries(&log), ["join T"]);
         assert!(host.window_open);
+    }
+
+    #[test]
+    fn should_drop_the_ticket_and_open_the_window_when_the_worker_could_not_start() {
+        let factory: ControlFactory = Arc::new(|_| Err("no engine".to_owned()));
+        let mut host = SyncHost::new(factory);
+        let ctx = Context::default();
+        host.switch_to(Path::new("v"), &ctx);
+        wait_until("the failed start", || {
+            host.poll(&ctx);
+            host.starting.is_none()
+        });
+        host.join("T".to_owned());
+        assert!(host.pending_join.is_none());
+        assert!(host.window_open);
+        assert!(matches!(host.panel.state, SyncState::Error(_)));
     }
 
     #[test]
