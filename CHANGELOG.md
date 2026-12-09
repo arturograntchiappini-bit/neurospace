@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - An `app.json` that cannot be read is kept and reported on the welcome screen instead of being replaced by defaults.
-
+- `ns sync join` now takes a short code or a ticket.
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).
 - New logo and icon: a side-view brain with an orbit on the dark tile (window, taskbar, `neurospace.exe`, welcome screen, README).
 
