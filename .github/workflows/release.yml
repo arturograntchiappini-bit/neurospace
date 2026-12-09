@@ -31,10 +31,11 @@ jobs:
         id: v
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
-          if [ -z "$version" ] || [ "${TAG#v}" != "$version" ]; then
+          if [ -z "$version" ] || [ "$TAG" != "v$version" ]; then
             echo "tag '$TAG' does not match workspace version '$version'" >&2
             exit 1
           fi
+          sh scripts/release-notes.sh "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -67,7 +68,9 @@ jobs:
           $name = "neurospace-$env:VERSION-windows-x86_64"
           New-Item -ItemType Directory -Path "stage/$name", dist | Out-Null
           Copy-Item target/release/neurospace.exe, target/release/ns.exe, README.md, LICENSE -Destination "stage/$name"
-          Copy-Item crates/ns-app/assets/*LICENSE*.txt -Destination "stage/$name"
+          $lic = Get-Item crates/ns-app/assets/*LICENSE*.txt
+          if (-not $lic) { throw "no licence files in crates/ns-app/assets" }
+          Copy-Item $lic -Destination "stage/$name"
           Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
 
       - uses: actions/upload-artifact@v4

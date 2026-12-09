@@ -4,8 +4,8 @@
 set -eu
 [ $# -ge 1 ] || { echo "usage: release-notes.sh VERSION [CHANGELOG]" >&2; exit 2; }
 notes=$(awk -v head="## [$1]" '
-    /^## \[/ { on = (index($0, head) == 1); next }
+    /^## / { on = (index($0, head) == 1); next }
     on && !/^\[[^]]*\]: /
 ' "${2:-CHANGELOG.md}")
-[ -n "$(printf '%s' "$notes" | tr -d ' \n')" ] || { echo "no CHANGELOG section for $1" >&2; exit 1; }
+[ -n "$(printf '%s' "$notes" | tr -d ' \t\r\n')" ] || { echo "no CHANGELOG section for $1" >&2; exit 1; }
 printf '%s\n' "$notes" | sed '/./,$!d'
