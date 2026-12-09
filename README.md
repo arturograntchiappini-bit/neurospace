@@ -105,6 +105,44 @@ All images are real captures of the Linux release build running under Xvfb in a 
 
 ## Quick start
 
+Install or upgrade for the current user, with no admin rights or root.
+
+**Windows** (PowerShell 5.1 or newer):
+
+```powershell
+irm https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.ps1 | iex
+```
+
+**Linux** (x86_64, glibc 2.31 or newer):
+
+```sh
+curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
+```
+
+While the repository is private, the download needs a signed-in account with access, so use the manual install below. The one-liners work from the first 1.1 release on.
+
+**What the script does**
+
+- Downloads the archive for your system and `SHA256SUMS` from the GitHub release, and stops if the SHA-256 does not match.
+- Windows: installs to `%LOCALAPPDATA%\Programs\Neurospace`, adds a Start menu shortcut and the folder to your user `PATH`, and registers an entry in «Installed apps». It stops if Neurospace is running.
+- Linux: installs `neurospace` and `ns` to `~/.local/bin`, the desktop entry (with the full path of the program) to `~/.local/share/applications` and the icon to `~/.local/share/icons`. It prints a hint if `~/.local/bin` is not on your `PATH`.
+- Upgrade: run the same command again. It installs the latest release over the old one and keeps your vaults and sync state.
+
+To pick a version or a Linux prefix, pass options. Linux: `curl -fsSL <url> | sh -s -- --version 1.1.0 --prefix "$HOME/.local"` (`--prefix` takes an absolute path). Windows, which cannot pass parameters through a pipe, reads environment variables: `$env:NEUROSPACE_VERSION = '1.1.0'` before the `irm` line. To pass parameters instead, save the script and run `.\install.ps1 -Version 1.1.0`.
+
+**Uninstall**
+
+- Windows: «Settings» → «Installed apps» → Neurospace → Uninstall, or run the `irm` line after `$env:NEUROSPACE_UNINSTALL = '1'`, or `.\install.ps1 -Uninstall`.
+- Linux: `curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh -s -- --uninstall`.
+
+Uninstall removes the programs, shortcut or desktop entry, icon and `PATH` entry, and never touches your vaults or the sync state. `--purge` (Linux) or `-Purge` / `$env:NEUROSPACE_PURGE = '1'` (Windows) also removes the sync state folder (`%LOCALAPPDATA%\neurospace`, `~/.local/share/neurospace`) after you confirm in a terminal; it refuses to run without one.
+
+**Unsigned binaries.** The programs and the scripts are not code-signed. Windows SmartScreen may warn about `neurospace.exe` on first run («More info» → «Run anyway»). The checksum in `SHA256SUMS` comes from the same release, so it detects a corrupted download, not a tampered release; read the script first if you want (`install.ps1` and `install.sh` are in [`scripts`](scripts)).
+
+Releases are built by CI: pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds both archives, writes `SHA256SUMS` and attaches them with the two scripts to a draft release.
+
+### Manual install
+
 1. Download the release asset for your system from the [v0.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0) (while the repository is private, this needs a signed-in account with access):
 
    | System | Asset | Contents |
@@ -146,7 +184,7 @@ sed "s|^Exec=neurospace|Exec=$HOME/.local/bin/neurospace|" neurospace.desktop > 
 install -Dm644 neurospace.png ~/.local/share/icons/hicolor/256x256/apps/neurospace.png
 ```
 
-The `sed` line gives the menu entry the full path of the program, because a desktop session often does not have `~/.local/bin` on its `PATH` (on Ubuntu it only does after the first login that finds the folder). Make sure `~/.local/bin` is on your shell's `PATH` too. There is no installer and no `.deb`, AppImage or Flatpak package in version 1.
+The `sed` line gives the menu entry the full path of the program, because a desktop session often does not have `~/.local/bin` on its `PATH` (on Ubuntu it only does after the first login that finds the folder). Make sure `~/.local/bin` is on your shell's `PATH` too. The one-line installer under [Quick start](#quick-start) does the same; there is no `.deb`, AppImage or Flatpak package in version 1.
 
 **What the Linux desktop app needs at run time.** An X11 or Wayland session and a working OpenGL 2.1 driver. «Open a folder» uses the xdg desktop portal; without one there is no folder dialog, and you can type the folder path instead.
 
