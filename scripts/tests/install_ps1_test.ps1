@@ -95,8 +95,18 @@ try {
     Test-OneOfEach
 
     # Reinstall a newer version: still one of each.
-    Use-Release $r2
-    $res = Invoke-Install @('-Version', '1.0.1')
+    # An ns.exe running outside the install folder must not block the upgrade.
+    $other = Join-Path $root 'other'
+    New-Item -ItemType Directory -Force -Path $other | Out-Null
+    Copy-Item (Join-Path $sys32 'ping.exe') "$other\ns.exe" -Force
+    $outside = Start-Process -FilePath "$other\ns.exe" -ArgumentList '-t', '127.0.0.1' -WindowStyle Hidden -PassThru
+    try {
+        Use-Release $r2
+        $res = Invoke-Install @('-Version', '1.0.1')
+    } finally {
+        Stop-Process -Id $outside.Id -Force -ErrorAction SilentlyContinue
+        $outside.WaitForExit()
+    }
     Assert ($res.Code -eq 0) "upgrade exits 0 ($($res.Out))"
     Assert ((Get-Hash "$dir\ns.exe") -eq (Get-Hash $stubB)) 'upgrade replaced ns.exe'
     Assert ((Get-ItemProperty $keyPath).DisplayVersion -eq '1.0.1') 'key shows the new version'
@@ -127,8 +137,8 @@ try {
     # -Purge without host input refuses and removes nothing.
     New-Item -ItemType Directory -Force -Path $state | Out-Null
     Set-Content (Join-Path $state 'sync.db') 'state'
-    $res = Invoke-Install @('-Uninstall', '-Purge')
-    Assert ($res.Code -ne 0 -and $res.Out -match 'interactive') '-Purge refuses without input'
+    $res = Invoke-Install @('-Purge')
+    Assert ($res.Code -ne 0 -and $res.Out -match 'interactive') '-Purge (alone, implies uninstall) refuses without input'
     Assert ((Test-Path "$dir\ns.exe") -and (Test-Path "$state\sync.db")) '-Purge refusal removed nothing'
 
     # -Uninstall removes everything but the state folder.
@@ -147,7 +157,7 @@ try {
 
     # The installed uninstall.ps1 (what "Installed apps" runs) removes the install it lives in.
     $res = Invoke-Ps @('-File', "$dir\uninstall.ps1")
-    Assert ($res.Code -eq 0) "uninstall.ps1 exits 0 ($($res.Out))"
+    Assert ($res.Code -eq 0 -and $res.Out.Contains('Removed Neurospace')) "uninstall.ps1 exits 0 and prints its result" "($($res.Out))"
     Assert (-not (Test-Path $dir) -and -not (Test-Path $keyPath)) 'uninstall.ps1 removed folder and key'
     Write-Host 'ALL PASS'
 } catch {

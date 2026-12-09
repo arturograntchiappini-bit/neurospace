@@ -12,6 +12,7 @@ param(
 )
 
 $NsSelf = $PSCommandPath   # empty when piped into iex
+$NsVerRe = '^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$'
 $NsRepoUrl = 'https://github.com/arturograntchiappini-bit/neurospace/releases'
 
 function Get-NsPaths {
@@ -91,6 +92,7 @@ function Get-NsVerified([string]$base, [string]$ver, [string]$tmp) {
         foreach ($l in $sums) { if ($l -match 'neurospace-(.+)-windows-x86_64\.zip\s*$') { $ver = $Matches[1]; break } }
     }
     if (-not $ver) { throw 'SHA256SUMS lists no Windows zip' }
+    if ($ver -notmatch $NsVerRe) { throw "invalid version '$ver' in SHA256SUMS" }
     $name = "neurospace-$ver-windows-x86_64.zip"
     Get-NsFile $base $name (Join-Path $tmp $name)
     $want = $null
@@ -130,7 +132,10 @@ function Install-NsFiles($p, [string]$src, [string]$self) {
     [void](New-Item -ItemType Directory -Force -Path $new)
     Get-ChildItem -LiteralPath $src | Copy-Item -Destination $new -Recurse -Force
     Copy-Item -LiteralPath $self -Destination (Join-Path $new 'uninstall.ps1') -Force
-    if (Test-Path -LiteralPath $dir) { Move-Item -LiteralPath $dir -Destination $old }
+    if (Test-Path -LiteralPath $dir) {
+        try { Move-Item -LiteralPath $dir -Destination $old }
+        catch { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue; throw }
+    }
     try { Move-Item -LiteralPath $new -Destination $dir }
     catch {
         if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $dir }
@@ -197,10 +202,11 @@ function Uninstall-Ns($p, [bool]$purge) {
 function Invoke-NsUninstallFromCopy([bool]$purge) {
     $tmpScript = Join-Path ([IO.Path]::GetTempPath()) "neurospace-uninstall-$PID.ps1"
     Copy-Item -LiteralPath $NsSelf -Destination $tmpScript -Force
-    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tmpScript, '-Uninstall')
-    if ($purge) { $a += '-Purge' }
-    & powershell @a
-    $code = $LASTEXITCODE
+    $a = "-NoProfile -ExecutionPolicy Bypass -File `"$tmpScript`" -Uninstall"
+    if ($purge) { $a += ' -Purge' }
+    # Start-Process (not &) so the child keeps the console: its output and prompts stay visible.
+    $proc = Start-Process -FilePath 'powershell' -ArgumentList $a -Wait -NoNewWindow -PassThru
+    $code = $proc.ExitCode
     Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue
     return $code
 }
@@ -214,8 +220,9 @@ function Invoke-NsMain([string]$ver, [bool]$uninstall, [bool]$purge) {
         if (-not $ver) { $ver = $env:NEUROSPACE_VERSION }
         if ($env:NEUROSPACE_UNINSTALL -eq '1') { $uninstall = $true }
         if ($env:NEUROSPACE_PURGE -eq '1') { $purge = $true }
+        if ($purge) { $uninstall = $true }   # like install.sh: --purge implies --uninstall
         if ($NsSelf -and (Split-Path -Leaf $NsSelf) -eq 'uninstall.ps1') { $uninstall = $true }
-        if ($ver -and $ver -notmatch '^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$') { throw "invalid version '$ver' (expected X.Y.Z)" }
+        if ($ver -and $ver -notmatch $NsVerRe) { throw "invalid version '$ver' (expected X.Y.Z)" }
         $p = Get-NsPaths
         if (-not $uninstall) { Install-Ns $p $ver; return 0 }
         if ($NsSelf -and $NsSelf.StartsWith($p.Dir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
