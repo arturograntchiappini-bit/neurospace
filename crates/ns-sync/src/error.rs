@@ -34,6 +34,9 @@ pub enum SyncError {
     /// The invite is past its lifetime.
     #[error("the invite expired")]
     InviteExpired,
+    /// The other device sent nothing, so the invite attempt was not spent.
+    #[error("the other device sent nothing")]
+    InviteNoAttempt,
     /// The invite exchange failed; the message never carries a ticket, code or key.
     #[error("invite failed: {0}")]
     Invite(String),

@@ -1,12 +1,14 @@
 //! The invite exchange: a SPAKE2 password handshake over any byte stream, then the ticket.
 
 use std::fmt;
+use std::time::Duration;
 
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use serde::{Deserialize, Serialize};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::timeout;
 
 use crate::error::{Result, SyncError};
 use crate::invite_code::InviteCode;
@@ -16,12 +18,16 @@ use crate::ticket::Ticket;
 /// Largest frame of the invite exchange, in bytes.
 pub const INVITE_FRAME_MAX: usize = 4096;
 
+/// How long the inviter waits for the joiner's first message before giving up on it.
+pub const INVITE_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// What the inviter hands over: the group ticket and the name of the shared vault.
 #[derive(Clone, PartialEq, Eq)]
 pub struct InvitePayload {
     /// The group ticket; a password in itself.
     pub ticket: Ticket,
-    /// The vault name as the inviter wrote it; the caller must sanitise it before use.
+    /// The vault name as the inviter wrote it; may be empty (the caller maps that to «Shared
+    /// vault») and must be sanitised before use.
     pub vault_name: String,
 }
 
@@ -37,11 +43,18 @@ impl fmt::Debug for InvitePayload {
 /// Inviter side: proves knowledge of `code`, then sends `payload` encrypted under the agreed key.
 ///
 /// A wrong code from the joiner ends with [`SyncError::InviteWrongCode`] and nothing else sent.
+///
+/// Attempt contract: [`SyncError::InviteNoAttempt`] means the joiner sent no first message within
+/// [`INVITE_IDLE_TIMEOUT`] (or closed before it), so the invite is unspent. Any other result
+/// after a first frame arrived means the attempt was spent.
 pub async fn host_exchange<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     code: &InviteCode,
     payload: &InvitePayload,
 ) -> Result<()> {
+    if payload.vault_name.len() > MAX_VAULT_NAME {
+        return Err(invite("vault name too long"));
+    }
     let key = host_handshake(stream, code).await?;
     let wire = Wire {
         ticket: payload.ticket.to_string(),
@@ -128,7 +141,10 @@ async fn host_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     code: &InviteCode,
 ) -> Result<[u8; 32]> {
-    let theirs = next_frame(stream, "the joiner closed the connection").await?;
+    let first = timeout(INVITE_IDLE_TIMEOUT, read_frame(stream))
+        .await
+        .map_err(|_| SyncError::InviteNoAttempt)?;
+    let theirs = first?.ok_or(SyncError::InviteNoAttempt)?;
     let (state, message) = start(code);
     write_frame(stream, &message).await?;
     let key = finish(state, &theirs)?;
@@ -314,14 +330,99 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_reject_an_overlong_vault_name() {
+    async fn should_reject_an_overlong_vault_name_from_the_inviter() {
         let (mut host, mut joiner) = duplex(8192);
+        let right = code("4821-tiger-lamp");
+        let long =
+            serde_json::json!({"ticket": TICKET, "vault_name": "v".repeat(MAX_VAULT_NAME + 1)});
+        let host_side = async {
+            let key = host_handshake(&mut host, &right).await?;
+            send_payload(&mut host, &key, long.to_string().as_bytes()).await
+        };
+        let (_, got) = tokio::join!(host_side, redeem_exchange(&mut joiner, &right));
+        assert!(matches!(got, Err(SyncError::Invite(m)) if m == "vault name too long"));
+    }
+
+    /// A joiner that speaks the protocol by hand, with whatever password it is given.
+    async fn raw_joiner_key(stream: &mut tokio::io::DuplexStream, code: &InviteCode) -> [u8; 32] {
+        let (state, message) = start(code);
+        write_frame(stream, &message).await.unwrap();
+        let theirs = read_frame(stream).await.unwrap().unwrap();
+        finish(state, &theirs).unwrap()
+    }
+
+    #[tokio::test]
+    async fn should_send_nothing_but_its_spake_message_to_a_wrong_joiner() {
+        let (mut host, mut raw) = duplex(8192);
+        let (pl, right, wrong) = (payload(), code("4821-tiger-lamp"), code("4821-abandon-zoo"));
+        let joiner = async {
+            let key = raw_joiner_key(&mut raw, &wrong).await;
+            write_frame(&mut raw, confirmation(&key, JOINER_LABEL).as_bytes())
+                .await
+                .unwrap();
+            // The host sent exactly one frame so far; now it must close without another.
+            read_frame(&mut raw).await.unwrap()
+        };
+        let (host_result, after) = tokio::join!(host_exchange(&mut host, &right, &pl), joiner);
+        assert!(matches!(host_result, Err(SyncError::InviteWrongCode)));
+        assert_eq!(after, None);
+    }
+
+    async fn malicious_inviter(stream: &mut tokio::io::DuplexStream, reflect: bool) {
+        let right = code("4821-tiger-lamp");
+        let theirs = read_frame(stream).await.unwrap().unwrap();
+        let (state, message) = start(&right);
+        write_frame(stream, &message).await.unwrap();
+        let key = finish(state, &theirs).unwrap();
+        if reflect {
+            let theirs = read_frame(stream).await.unwrap().unwrap();
+            write_frame(stream, &theirs).await.unwrap();
+        } else {
+            send_payload(stream, &key, br#"{"ticket":"ns1/bad"}"#)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn should_refuse_an_inviter_that_skips_or_reflects_its_confirmation() {
+        for reflect in [true, false] {
+            let (mut inviter, mut joiner) = duplex(8192);
+            let right = code("4821-tiger-lamp");
+            let (_, got) = tokio::join!(
+                malicious_inviter(&mut inviter, reflect),
+                redeem_exchange(&mut joiner, &right),
+            );
+            assert!(matches!(got, Err(SyncError::InviteWrongCode)), "{got:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_not_spend_the_attempt_when_the_joiner_sends_nothing() {
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        // Silent but connected: the idle limit fires (paused time jumps ahead).
+        let (mut host, _silent) = duplex(8192);
+        let result = host_exchange(&mut host, &right, &pl).await;
+        assert!(
+            matches!(result, Err(SyncError::InviteNoAttempt)),
+            "{result:?}"
+        );
+        // Closed before the first frame.
+        let (mut host, closed) = duplex(8192);
+        drop(closed);
+        let result = host_exchange(&mut host, &right, &pl).await;
+        assert!(
+            matches!(result, Err(SyncError::InviteNoAttempt)),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_reject_an_overlong_vault_name_before_the_handshake() {
+        let (mut host, _joiner) = duplex(8192);
         let (mut pl, right) = (payload(), code("4821-tiger-lamp"));
         pl.vault_name = "v".repeat(MAX_VAULT_NAME + 1);
-        let (_, got) = tokio::join!(
-            host_exchange(&mut host, &right, &pl),
-            redeem_exchange(&mut joiner, &right),
-        );
-        assert!(matches!(got, Err(SyncError::Invite(m)) if m == "vault name too long"));
+        let result = host_exchange(&mut host, &right, &pl).await;
+        assert!(matches!(result, Err(SyncError::Invite(m)) if m == "vault name too long"));
     }
 }
