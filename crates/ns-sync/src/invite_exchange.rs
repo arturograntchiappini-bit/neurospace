@@ -74,7 +74,11 @@ pub async fn redeem_exchange<S: AsyncRead + AsyncWrite + Unpin>(
     let theirs = next_frame(stream, "the inviter closed the connection").await?;
     let key = finish(state, &theirs)?;
     write_frame(stream, confirmation(&key, JOINER_LABEL).as_bytes()).await?;
-    let sent = read_frame(stream).await?;
+    // The inviter closes on a wrong code; QUIC may show that as a reset rather than a clean end.
+    let sent = match read_frame(stream).await {
+        Err(SyncError::Invite(_)) => None,
+        other => other?,
+    };
     if !confirmed(sent.as_deref(), &key, INVITER_LABEL) {
         return Err(SyncError::InviteWrongCode);
     }
@@ -269,6 +273,66 @@ mod tests {
         );
         assert!(matches!(host_result, Err(SyncError::InviteWrongCode)));
         assert!(matches!(got, Err(SyncError::InviteWrongCode)));
+    }
+
+    /// Wraps a stream so every read fails once the joiner's two frames (four writes) are out.
+    struct ResetAfterConfirmation {
+        inner: tokio::io::DuplexStream,
+        writes: usize,
+    }
+
+    impl AsyncRead for ResetAfterConfirmation {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            if self.writes >= 4 {
+                let reset = std::io::ErrorKind::ConnectionReset.into();
+                return std::task::Poll::Ready(Err(reset));
+            }
+            std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for ResetAfterConfirmation {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+            data: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            self.writes += 1;
+            std::pin::Pin::new(&mut self.inner).poll_write(cx, data)
+        }
+
+        fn poll_flush(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+        }
+
+        fn poll_shutdown(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+        }
+    }
+
+    #[tokio::test]
+    async fn should_read_a_reset_after_the_confirmation_as_a_wrong_code() {
+        let (mut host, joiner) = duplex(8192);
+        let mut joiner = ResetAfterConfirmation {
+            inner: joiner,
+            writes: 0,
+        };
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        let (_, got) = tokio::join!(
+            host_exchange(&mut host, &right, &pl),
+            redeem_exchange(&mut joiner, &right),
+        );
+        assert!(matches!(got, Err(SyncError::InviteWrongCode)), "{got:?}");
     }
 
     #[tokio::test]

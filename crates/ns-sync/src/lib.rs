@@ -7,6 +7,7 @@ mod engine;
 mod error;
 mod invite_code;
 mod invite_exchange;
+mod invite_net;
 mod local;
 mod net;
 mod plan;
@@ -23,6 +24,9 @@ pub use engine::{Command, DEBOUNCE, EngineEvent, EngineHandle, Network, RESCAN, 
 pub use error::{Result, SyncError};
 pub use invite_code::{InviteCode, InviteInput, parse_invite_input};
 pub use invite_exchange::{INVITE_FRAME_MAX, InvitePayload, host_exchange, redeem_exchange};
+pub use invite_net::{
+    INVITE_ALPN, INVITE_LIFETIME, InviteHost, InviteState, REDEEM_TIMEOUT, RedeemOptions, redeem,
+};
 pub use local::{LocalReplica, MAX_PASSES, Outcome};
 pub use net::{DIAL_TIMEOUT, IrohNetwork, ensure_identity, start_engine};
 pub use plan::{

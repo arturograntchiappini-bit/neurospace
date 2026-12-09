@@ -301,7 +301,7 @@ impl ProtocolHandler for Acceptor {
     }
 }
 
-fn net_error(error: impl std::fmt::Display) -> SyncError {
+pub(crate) fn net_error(error: impl std::fmt::Display) -> SyncError {
     SyncError::Net(error.to_string())
 }
 
@@ -344,8 +344,13 @@ fn existing_identity(state: &StateDir) -> Result<DeviceId> {
 /// Binds the endpoint once, then adds local discovery to it. Local discovery is an optimisation: when it cannot
 /// start (no multicast), the endpoint stays up, because address hints and, in `internet` mode, discovery still work.
 /// Binding only once means a fixed `bind_port` is never claimed by a half-built endpoint that a retry would race.
-async fn bind_endpoint(key: SecretKey, config: &NetConfig) -> Result<Endpoint> {
-    let endpoint = bind_with(key, config).await?;
+/// `alpns` are the protocols it accepts; a dial-only endpoint passes none.
+pub(crate) async fn bind_endpoint(
+    key: SecretKey,
+    config: &NetConfig,
+    alpns: &[&[u8]],
+) -> Result<Endpoint> {
+    let endpoint = bind_with(key, config, alpns).await?;
     if config.mdns {
         add_local_discovery(&endpoint);
     }
@@ -361,14 +366,15 @@ fn add_local_discovery(endpoint: &Endpoint) {
     }
 }
 
-async fn bind_with(key: SecretKey, config: &NetConfig) -> Result<Endpoint> {
+async fn bind_with(key: SecretKey, config: &NetConfig, alpns: &[&[u8]]) -> Result<Endpoint> {
     let builder = match config.mode {
         NetMode::Lan => {
             Endpoint::builder(presets::Minimal).portmapper_config(PortmapperConfig::Disabled)
         }
         NetMode::Internet => Endpoint::builder(presets::N0),
     };
-    let mut builder = builder.secret_key(key).alpns(vec![ALPN.to_vec()]);
+    let alpns = alpns.iter().map(|alpn| alpn.to_vec()).collect();
+    let mut builder = builder.secret_key(key).alpns(alpns);
     if let Some(port) = config.bind_port {
         let any_interface = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
         builder = builder
@@ -384,7 +390,7 @@ async fn serve(
     config: &NetConfig,
     shared: Arc<Shared>,
 ) -> Result<(Endpoint, Router)> {
-    let endpoint = bind_endpoint(key, config).await?;
+    let endpoint = bind_endpoint(key, config, &[ALPN]).await?;
     let router = Router::builder(endpoint.clone())
         .accept(ALPN, Acceptor { shared })
         .spawn();
