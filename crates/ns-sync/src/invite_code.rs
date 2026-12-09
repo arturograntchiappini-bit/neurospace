@@ -36,19 +36,17 @@ pub struct InviteCode {
 
 impl InviteCode {
     /// Draws a fresh random code from the operating-system generator.
-    pub fn generate() -> InviteCode {
-        // Failing to get randomness must never yield a guessable code, and the signature has no
-        // error to return: stop the process instead.
-        let Ok(bytes) = random_bytes::<8>() else {
-            std::process::abort()
-        };
+    ///
+    /// Fails, instead of ever returning a guessable code, when the system has no randomness.
+    pub fn generate() -> Result<InviteCode> {
+        let bytes = random_bytes::<8>()?;
         let pick = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]) & 0x07FF;
         // Bias accepted: 2^32 mod 10 000 is tiny and the nameplate is public, not secret.
         let plate = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) % 10_000;
-        InviteCode {
+        Ok(InviteCode {
             nameplate: format!("{plate:04}"),
             words: [pick(4), pick(6)],
-        }
+        })
     }
 
     /// The four-digit public part, such as `"0042"`.
@@ -90,7 +88,7 @@ impl FromStr for InviteCode {
         let bad = |why: &str| SyncError::InvalidCode(why.to_string());
         let lowered = text.to_ascii_lowercase();
         let parts: Vec<&str> = lowered
-            .split(['-', ' ', '.'])
+            .split(|c: char| c.is_whitespace() || c == '-' || c == '.')
             .filter(|part| !part.is_empty())
             .collect();
         let [plate, first, second] = parts.as_slice() else {
@@ -139,7 +137,7 @@ mod tests {
     #[test]
     fn should_print_and_parse_round_trip() {
         for _ in 0..50 {
-            let made = InviteCode::generate();
+            let made = InviteCode::generate().unwrap();
             let text = made.to_string();
             let bytes = text.as_bytes();
             let shape_ok = text.len() >= 11
@@ -157,7 +155,12 @@ mod tests {
     #[test]
     fn should_normalise_case_separators_and_prefixes() {
         let want = code("4821-tiger-lamp");
-        for text in ["4821 Tiger  LAMP", "4821.tige.lamp", "4821--TIGER-lamp "] {
+        for text in [
+            "4821 Tiger  LAMP",
+            "4821.tige.lamp",
+            "4821--TIGER-lamp ",
+            "4821\ttiger\nlamp",
+        ] {
             assert_eq!(code(text), want, "{text:?}");
         }
         assert_eq!(want.nameplate(), "4821");
