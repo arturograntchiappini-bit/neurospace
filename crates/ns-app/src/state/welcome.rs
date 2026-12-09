@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::state::jobs::{Job, Poll};
+use crate::state::join_flow::JoinForm;
 
 /// The welcome screen's text field, its last error and the folder dialog in progress.
 #[derive(Default)]
@@ -15,6 +16,8 @@ pub struct WelcomeForm {
     pub failed: Option<PathBuf>,
     /// A note for the user that is not an error, such as an unusable settings file.
     pub notice: Option<String>,
+    /// The «Join a shared vault» card.
+    pub join: JoinForm,
     /// Which recent vaults no longer exist; `None` until the first look.
     missing: Option<Vec<PathBuf>>,
     picker: Option<Job<Option<PathBuf>>>,

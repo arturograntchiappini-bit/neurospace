@@ -253,6 +253,17 @@ impl NeurospaceApp {
         self.view.graph_view.node_rect(id)
     }
 
+    /// Fills the join card, as typing would. Used by tests.
+    pub fn set_join_fields(&mut self, input: &str, parent: &Path) {
+        self.welcome.join.input = input.to_owned();
+        self.welcome.join.parent = parent.display().to_string();
+    }
+
+    /// The error the join card shows, if any. Used by tests.
+    pub fn join_error(&self) -> Option<&str> {
+        self.welcome.join.error.as_deref()
+    }
+
     /// The error the welcome screen shows, if any. Used by tests.
     pub fn welcome_error(&self) -> Option<&str> {
         self.welcome.error.as_deref()
@@ -303,6 +314,11 @@ impl NeurospaceApp {
     }
 
     fn open_vault(&mut self, path: PathBuf) {
+        self.open_vault_and_join(path, None);
+    }
+
+    /// Opens `path`; with a ticket, the sync engine joins its group once it is ready.
+    fn open_vault_and_join(&mut self, path: PathBuf, ticket: Option<String>) {
         let path = std::path::absolute(&path).unwrap_or(path);
         self.welcome.cancel_picker();
         let (root, ctx) = (path.clone(), self.ctx.clone());
@@ -316,7 +332,10 @@ impl NeurospaceApp {
             },
             move || ctx.request_repaint(),
         );
-        self.sync.switch_to(&path, &self.ctx);
+        match ticket {
+            Some(ticket) => self.sync.switch_to_and_join(&path, ticket, &self.ctx),
+            None => self.sync.switch_to(&path, &self.ctx),
+        }
         self.screen = Screen::Opening { path, job };
     }
 
@@ -382,6 +401,10 @@ impl NeurospaceApp {
     }
 
     fn show_welcome(&mut self, ui: &mut Ui, palette: &Palette) {
+        if let Some(prepared) = self.welcome.join.poll() {
+            self.open_vault_and_join(prepared.vault, Some(prepared.ticket));
+            return;
+        }
         let recent = &self.settings.recent_vaults;
         match welcome::show(
             ui,
@@ -393,6 +416,13 @@ impl NeurospaceApp {
             },
         ) {
             Some(WelcomeAction::Open(path)) => self.open_vault(path),
+            Some(WelcomeAction::Join) => {
+                let wake = self.ctx.clone();
+                let base = self.state_base.clone();
+                self.welcome
+                    .join
+                    .start(base, move || wake.request_repaint());
+            }
             Some(WelcomeAction::Forget(path)) => {
                 self.settings.forget_vault(&path);
                 self.save_settings();

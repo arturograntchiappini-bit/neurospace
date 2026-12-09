@@ -4,16 +4,19 @@ use std::path::PathBuf;
 
 use eframe::egui::load::SizedTexture;
 use eframe::egui::{
-    Button, CentralPanel, Image, Key, Margin, RichText, ScrollArea, TextEdit, Ui, vec2,
+    Button, CentralPanel, Checkbox, Image, Key, Margin, RichText, ScrollArea, Spinner, TextEdit,
+    Ui, vec2,
 };
 
+use crate::state::join_flow::JoinForm;
 use crate::state::welcome::WelcomeForm;
 use crate::ui::logo::Logo;
 use crate::ui::theme::{self, Palette};
 
 const CARD_WIDTH: f32 = 420.0;
 const LOGO_SIZE: f32 = 96.0;
-const CARD_HEIGHT: f32 = 344.0;
+const CARD_HEIGHT: f32 = 640.0;
+const CARD_GAP: f32 = 16.0;
 const CARD_PADDING: i8 = 24;
 
 /// What the user asked for on the welcome card.
@@ -22,6 +25,8 @@ pub enum WelcomeAction {
     Open(PathBuf),
     /// Take this vault out of the recent list.
     Forget(PathBuf),
+    /// Start joining the shared vault described on the join card.
+    Join,
 }
 
 /// What the welcome card draws besides its own form.
@@ -50,6 +55,12 @@ pub fn show(
                     ui.set_width(CARD_WIDTH);
                     show_logo(ui, inputs.logo);
                     chosen = card_contents(ui, p, form, inputs.recent).or(chosen.take());
+                });
+                ui.add_space(CARD_GAP);
+                let card = theme::glass_frame(p).inner_margin(Margin::same(CARD_PADDING));
+                card.show(ui, |ui| {
+                    ui.set_width(CARD_WIDTH);
+                    chosen = join_card(ui, p, &mut form.join).or(chosen.take());
                 });
             });
         });
@@ -161,4 +172,43 @@ fn recent_row(
     }
     form.forget_missing();
     Some(WelcomeAction::Forget(path.clone()))
+}
+
+/// The «Join a shared vault» card: what to paste, where the vault goes, and Join.
+fn join_card(ui: &mut Ui, p: &Palette, join: &mut JoinForm) -> Option<WelcomeAction> {
+    ui.heading("Join a shared vault");
+    let busy = join.is_joining();
+    let action = ui.add_enabled_ui(!busy, |ui| join_fields(ui, join)).inner;
+    if busy {
+        ui.horizontal(|ui| {
+            ui.add(Spinner::new());
+            ui.label("Finding the other device…");
+        });
+    }
+    if let Some(error) = &join.error {
+        ui.label(RichText::new(error).color(p.text_secondary.to_color32()));
+    }
+    action
+}
+
+fn join_fields(ui: &mut Ui, join: &mut JoinForm) -> Option<WelcomeAction> {
+    ui.label("Invite code or ticket");
+    let field = TextEdit::singleline(&mut join.input)
+        .hint_text("4821-tiger-lamp")
+        .desired_width(f32::INFINITY);
+    let field = ui.add(field).accessible_name("Invite code or ticket");
+    let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+    ui.label("Folder for shared vaults");
+    let parent = TextEdit::singleline(&mut join.parent).desired_width(f32::INFINITY);
+    ui.add(parent).accessible_name("Folder for shared vaults");
+    let pick = ui.add_enabled(!join.is_picking(), Button::new("Choose folder"));
+    if pick.clicked() {
+        let ctx = ui.ctx().clone();
+        let dialog = || rfd::FileDialog::new().pick_folder();
+        join.start_picker(dialog, move || ctx.request_repaint());
+    }
+    ui.add(Checkbox::new(&mut join.lan_only, "LAN only"));
+    let typed = !join.input.trim().is_empty();
+    let clicked = ui.add_enabled(typed, Button::new("Join")).clicked();
+    (typed && (clicked || enter)).then_some(WelcomeAction::Join)
 }

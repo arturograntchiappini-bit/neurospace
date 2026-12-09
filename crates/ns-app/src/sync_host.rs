@@ -28,6 +28,8 @@ pub(crate) struct SyncHost {
     starting: Option<Job<Result<SyncWorker, String>>>,
     pub window_open: bool,
     leaving: bool,
+    /// A ticket to join with as soon as the worker is ready; sent once.
+    pending_join: Option<String>,
 }
 
 impl SyncHost {
@@ -39,6 +41,7 @@ impl SyncHost {
             starting: None,
             window_open: false,
             leaving: false,
+            pending_join: None,
         }
     }
 
@@ -55,6 +58,7 @@ impl SyncHost {
         self.panel = SyncPanel::default();
         self.window_open = false;
         self.leaving = false;
+        self.pending_join = None;
         self.starting = Some(Job::spawn(
             move || {
                 let unseen = pending.and_then(Job::wait).and_then(Result::ok);
@@ -68,6 +72,13 @@ impl SyncHost {
             },
             move || wake.request_repaint(),
         ));
+    }
+
+    /// Like `switch_to`, then sends `Request::Join(ticket)` once the worker is ready and opens the
+    /// Sync window to show the outcome.
+    pub fn switch_to_and_join(&mut self, path: &Path, ticket: String, ctx: &Context) {
+        self.switch_to(path, ctx);
+        self.pending_join = Some(ticket);
     }
 
     /// The vault was closed or did not open: ask its engine to stop now, also when the worker is
@@ -127,6 +138,18 @@ impl SyncHost {
         }
     }
 
+    /// Sends the ticket waiting for the worker and opens the window; a vault that is already
+    /// being left must not join a group.
+    fn send_pending_join(&mut self, worker: &SyncWorker) {
+        match self.pending_join.take() {
+            Some(ticket) if !self.leaving => {
+                self.panel.request(worker, Request::Join(ticket));
+                self.window_open = true;
+            }
+            _ => {}
+        }
+    }
+
     fn poll_starting(&mut self) {
         let Some(job) = &self.starting else {
             return;
@@ -139,16 +162,19 @@ impl SyncHost {
                 if self.leaving {
                     worker.send(Request::Stop);
                 }
+                self.send_pending_join(&worker);
                 self.worker = Some(worker);
             }
             Poll::Ready(Err(error)) => {
                 log::record(&format!("sync failed: {error}"));
                 self.panel.state = SyncState::Error(error);
+                self.window_open |= self.pending_join.take().is_some();
             }
             Poll::Lost => {
                 log::record("sync worker lost");
                 let lost = "sync stopped unexpectedly".to_owned();
                 self.panel.state = SyncState::Error(lost);
+                self.window_open |= self.pending_join.take().is_some();
             }
         }
         self.starting = None;
