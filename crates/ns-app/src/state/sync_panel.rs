@@ -320,6 +320,9 @@ pub struct SyncPanel {
     pub ticket: Option<String>,
     /// The invite code made by the last «Create invite code», while it is on screen.
     pub invite: Option<InviteView>,
+    /// Whether the «Show QR and full ticket» section is open; the ticket is asked for only when
+    /// the user opens it, never again after sync was turned off or the vault changed.
+    pub ticket_open: bool,
     /// The text of the join field (an invite code or a ticket).
     pub join_text: String,
     /// The last status read.
@@ -341,6 +344,7 @@ impl Default for SyncPanel {
             busy: None,
             ticket: None,
             invite: None,
+            ticket_open: false,
             join_text: String::new(),
             status: None,
             mode: NetMode::Internet,
@@ -414,6 +418,8 @@ impl SyncPanel {
             Reply::Left(result) => self.finish(result, |panel, ()| {
                 panel.state = SyncState::Off;
                 panel.ticket = None;
+                panel.invite = None;
+                panel.ticket_open = false;
                 panel.status = None;
             }),
             Reply::ModeSet(result) => self.set_mode_done(result),
@@ -948,6 +954,18 @@ mod tests {
         assert_eq!(panel.busy, Some("Finding the other device…"));
         panel.request(&worker, Request::Join("ns1/whatever".into()));
         assert_eq!(panel.busy, Some("Joining…"));
+    }
+
+    #[test]
+    fn should_clear_the_invite_and_close_the_ticket_section_when_sync_is_turned_off() {
+        let mut panel = running_panel();
+        let soon = Instant::now() + Duration::from_secs(5);
+        panel.apply(Reply::InviteCode(Ok(("4821-tiger-lamp".into(), soon))));
+        panel.ticket_open = true;
+        panel.apply(Reply::Left(Ok(())));
+        assert!(panel.invite.is_none());
+        assert!(!panel.ticket_open);
+        assert!(!SyncPanel::default().ticket_open);
     }
 
     #[test]

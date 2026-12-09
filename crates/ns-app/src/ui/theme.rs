@@ -14,6 +14,8 @@ pub const GUTTER: f32 = 8.0;
 /// Corner radius of panels and the document surface, in points.
 pub const RADIUS: u8 = 12;
 const CHIP_RADIUS: u8 = 8;
+/// Size of the invite code shown in the sync window.
+pub const INVITE_CODE_SIZE: f32 = 28.0;
 const SECTION_LABEL_SIZE: f32 = 11.0;
 const SECTION_LABEL_SPACING: f32 = 1.1;
 

@@ -34,6 +34,7 @@ struct FakeControl {
     /// What the invite is doing; a test changes it while the window is open.
     invite_state: Arc<Mutex<InviteState>>,
     cancels: Arc<AtomicUsize>,
+    tickets: Arc<AtomicUsize>,
 }
 
 impl FakeControl {
@@ -47,6 +48,7 @@ impl FakeControl {
             mode: NetMode::Internet,
             invite_state: Arc::new(Mutex::new(InviteState::Waiting)),
             cancels: Arc::new(AtomicUsize::new(0)),
+            tickets: Arc::new(AtomicUsize::new(0)),
         }
     }
 }
@@ -62,6 +64,7 @@ impl SyncControl for FakeControl {
     }
 
     fn invite(&mut self) -> Result<String, String> {
+        self.tickets.fetch_add(1, Ordering::SeqCst);
         thread::sleep(self.invite_delay);
         Ok(TICKET.to_owned())
     }
@@ -273,10 +276,9 @@ fn should_offer_turn_sync_off_when_the_engine_failed_to_start() {
     wait_for_label(&mut harness, "Sync error");
     open_window(&mut harness);
     harness.get_by_label("Sync is not running: state is corrupt");
-    harness.get_by_label("Turn sync off").focus();
-    harness.step();
-    harness.key_press(Key::Enter);
-    harness.step();
+    // kittest's pointer click lands ~13 px off this button once the QR header is in the window
+    // (the accesskit rect and the drawn rect disagree); the accesskit action is exact.
+    harness.get_by_label("Turn sync off").click_accesskit();
     wait_for_label(&mut harness, "Sync off");
 }
 
@@ -384,4 +386,27 @@ fn should_cancel_the_invite_with_the_cancel_button() {
         harness.step();
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn should_not_ask_for_a_ticket_again_after_turning_sync_off_with_the_qr_section_open() {
+    let control = FakeControl::off();
+    let tickets = control.tickets.clone();
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    harness.get_by_label("Show QR and full ticket").click();
+    wait_for_label(&mut harness, "Copy ticket");
+    // With the QR section open the window scrolls: bring the button into view, as a user would.
+    harness.get_by_label("Turn sync off").scroll_to_me();
+    harness.step();
+    harness.step();
+    harness.get_by_label("Turn sync off").click_accesskit();
+    wait_for_label(&mut harness, "Sync is off");
+    for _ in 0..40 {
+        harness.step();
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(tickets.load(Ordering::SeqCst), 1);
+    assert!(harness.query_by_label("Copy ticket").is_none());
 }

@@ -50,8 +50,11 @@ pub fn show(
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_width(WIDTH);
+            // The window is centred on its previous size: never let it run past the screen.
+            let room =
+                ctx.content_rect().bottom() - ui.next_widget_position().y - f32::from(PADDING);
             ScrollArea::vertical()
-                .max_height(height)
+                .max_height(height.min(room))
                 .show(ui, |ui| contents(ui, p, panel, reduce_motion))
                 .inner
         });
@@ -166,7 +169,7 @@ fn ticket_body(ui: &mut Ui, p: &Palette, panel: &SyncPanel) {
     note(ui, p, TICKET_WARNING);
 }
 
-fn invite_section(ui: &mut Ui, p: &Palette, panel: &SyncPanel) -> Option<Request> {
+fn invite_section(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> {
     theme::section_label(ui, p, "INVITE A DEVICE");
     let mut request = ui
         .button("Create invite code")
@@ -175,18 +178,26 @@ fn invite_section(ui: &mut Ui, p: &Palette, panel: &SyncPanel) -> Option<Request
     if let Some(view) = &panel.invite {
         request = request.or(invite_view(ui, p, view));
     }
-    let ticket = CollapsingHeader::new("Show QR and full ticket")
+    let open = panel.ticket_open;
+    let header = CollapsingHeader::new("Show QR and full ticket")
         .id_salt("ticket")
-        .show(ui, |ui| {
-            ticket_body(ui, p, panel);
-        });
-    let wanted = ticket.body_returned.is_some() && panel.ticket.is_none();
-    let idle = panel.busy.is_none() && panel.error.is_none();
-    request.or((wanted && idle).then_some(Request::Invite))
+        .open(Some(open))
+        .show(ui, |ui| ticket_body(ui, p, panel));
+    if header.header_response.clicked() {
+        panel.ticket_open = !open;
+        let wanted = panel.ticket_open && panel.ticket.is_none() && panel.busy.is_none();
+        return request.or(wanted.then_some(Request::Invite));
+    }
+    request
 }
 
 fn invite_view(ui: &mut Ui, p: &Palette, view: &InviteView) -> Option<Request> {
-    ui.label(RichText::new(&view.code).monospace().size(28.0).strong());
+    ui.label(
+        RichText::new(&view.code)
+            .monospace()
+            .size(theme::INVITE_CODE_SIZE)
+            .strong(),
+    );
     if copy_button(ui, "Copy code") {
         ui.ctx().copy_text(view.code.clone());
     }

@@ -233,7 +233,14 @@ mod tests {
         fn invite_state(&mut self) -> Option<ns_sync::InviteState> {
             None
         }
-        fn cancel_invite(&mut self) {}
+        fn cancel_invite(&mut self) {
+            if self.name.starts_with("invite") {
+                self.log
+                    .lock()
+                    .unwrap()
+                    .push(format!("cancel {}", self.name));
+            }
+        }
         fn join(&mut self, _ticket: &str) -> Result<(), String> {
             Err("not used".into())
         }
@@ -309,6 +316,26 @@ mod tests {
             entries(&log),
             ["factory slow-stop", "stop slow-stop", "factory b"]
         );
+    }
+
+    #[test]
+    fn should_cancel_the_invite_before_the_old_engine_stops_when_the_vault_switches() {
+        let (mut host, log) = host();
+        let ctx = Context::default();
+        host.switch_to(Path::new("invite-a"), &ctx);
+        wait_for_worker(&mut host, &ctx);
+        host.switch_to(Path::new("b"), &ctx);
+        wait_for_worker(&mut host, &ctx);
+        assert_eq!(
+            entries(&log),
+            [
+                "factory invite-a",
+                "cancel invite-a",
+                "stop invite-a",
+                "factory b"
+            ]
+        );
+        assert!(host.panel.invite.is_none());
     }
 
     #[test]
