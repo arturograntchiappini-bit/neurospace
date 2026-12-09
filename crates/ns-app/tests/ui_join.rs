@@ -133,3 +133,36 @@ fn welcome_join_should_not_send_join_and_should_report_it_when_the_new_vault_can
     harness.run();
     assert!(joins.lock().unwrap().is_empty());
 }
+
+fn app_after_failed_join_open(dir: &std::path::Path, folder: &std::path::Path) -> NeurospaceApp {
+    let options = AppOptions {
+        settings_path: dir.join("app.json"),
+        state_base: dir.join("state"),
+        vault: None,
+    };
+    let control = Box::new(Recorder(Arc::default()));
+    let mut app = NeurospaceApp::with_sync_control(&Context::default(), options, control);
+    app.fail_opening(folder.to_owned(), "boom", true);
+    app
+}
+
+#[test]
+fn failed_join_open_should_remove_an_empty_vault_folder_and_report_on_the_join_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Shared vault");
+    std::fs::create_dir(&folder).unwrap();
+    let app = app_after_failed_join_open(dir.path(), &folder);
+    assert!(!folder.exists());
+    assert!(app.join_error().is_some_and(|e| e.contains("boom")));
+}
+
+#[test]
+fn failed_join_open_should_keep_a_vault_folder_that_holds_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Shared vault");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("note.md"), "x").unwrap();
+    let app = app_after_failed_join_open(dir.path(), &folder);
+    assert!(folder.join("note.md").is_file());
+    assert!(app.join_error().is_some());
+}

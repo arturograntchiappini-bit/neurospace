@@ -408,8 +408,9 @@ impl NeurospaceApp {
     }
 
     /// A vault made for a join leaves no empty folder behind and reports the failure on the join
-    /// card: there is no Retry, because the invite is already used by then.
-    fn fail_opening(&mut self, path: PathBuf, reason: &str, joined: bool) {
+    /// card. There is no Retry: a code is already spent by then, and a pasted ticket is still in
+    /// the join field to try again. `pub` for tests.
+    pub fn fail_opening(&mut self, path: PathBuf, reason: &str, joined: bool) {
         log::record(&format!(
             "could not open the vault {}: {reason}",
             path.display()

@@ -76,7 +76,9 @@ pub fn default_join_parent(env: &dyn Fn(&str) -> Option<String>, windows: bool) 
 /// Removes `path` when it is an empty folder; anything else, a non-empty folder included, stays.
 pub fn remove_empty_folder(path: &Path) {
     // `remove_dir` refuses a folder that holds anything, which is exactly the rule.
-    let _ = fs::remove_dir(path);
+    if let Err(error) = fs::remove_dir(path) {
+        log::record(&format!("kept {}: {error}", path.display()));
+    }
 }
 
 /// What the join job produced: the new vault and the ticket to join with.
