@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Invite codes: `ns sync invite --code` prints a short code (`NNNN-word-word`, for example `4821-tiger-lamp`) and waits up to 10 minutes; `ns sync join` now takes a code or a ticket. The code opens a SPAKE2 exchange with a temporary rendezvous endpoint, and the ticket travels encrypted. One attempt per invite: a wrong code cancels it. The `spake2` crate is pinned and has never been independently audited (README, «Invite codes and security»).
+- Sync window: «Create invite code» with the code, a countdown, the state and «Cancel», and «Show QR and full ticket» with the QR code of the ticket, the ticket text and «Copy ticket».
+- Welcome screen: «Join a shared vault» (invite code or ticket, folder for shared vaults, «LAN only») creates a folder named after the inviter's vault and joins it; «Recent vaults» (up to 8) and a «Retry» button after a failed open.
+- The app writes `neurospace.log` (rotated at 1 MiB) in the state base folder; it never holds a code, ticket, secret or note text.
+
 ### Changed
+
+- An `app.json` that cannot be read is kept and reported on the welcome screen instead of being replaced by defaults.
 
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).
 - New logo and icon: a side-view brain with an orbit on the dark tile (window, taskbar, `neurospace.exe`, welcome screen, README).

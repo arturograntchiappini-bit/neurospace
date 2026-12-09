@@ -542,6 +542,8 @@ A single window in the spirit of Obsidian: very simple and minimal, very legible
 
 `neurospace [VAULT_DIR]`. Without an argument it reopens the last vault; if there is none it shows a welcome screen with a folder picker and a path field (the field is the fallback where no native dialog is available). The last vault is remembered in `<state base>/app.json`.
 
+*Level 2 (2026-12-09):* the welcome screen also has «Join a shared vault», a recent-vaults list, a Retry button and a log file; see section 5.5 and 5.6 of `2026-12-09-invite-join-design.md`.
+
 ### 9.2 Layout
 
 ```
@@ -602,6 +604,8 @@ As built (M4, Task 3): the edges are painted as one mesh, and the notes as textu
 ### 9.5 Sync window
 
 Opened from the top bar: whether sync is on; this device's id; **Create invite** (shows the ticket with a copy button); **Join** (paste a ticket, with a note that where a local note differs from the group's both are kept); **Turn sync off** (leave the group); the list of peers with their state; notes the engine could not sync and why; the mode switch (Internet / LAN only).
+
+*Level 2 (2026-12-09):* «Create invite» now gives a short code with a countdown, plus a QR code and the full ticket under «Show QR and full ticket», and «Join» accepts a code or a ticket; see section 5.4 of `2026-12-09-invite-join-design.md`.
 
 If another process holds the engine lock, the window says sync is being handled by that process and shows `status.json` read-only.
 

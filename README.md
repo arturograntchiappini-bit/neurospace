@@ -190,9 +190,17 @@ There is no save button: the note is saved 500 ms after the last keystroke, when
 
 ### Sync window
 
-«Sync» in the top bar, or the sync summary at the right of the status strip («Sync off», «Sync: 2 of 3 peers online», …), opens the window; Escape closes it. It shows whether sync is on, this device's id, «Create invite» (the ticket appears in a read-only field with «Copy»; it is a password for your notes, share it privately), «Join» with a pasted ticket, «Turn sync off», the network mode (Internet or LAN only; changing it restarts the engine), the devices with the words «online» or «offline», notes the engine cannot sync marked «blocked» with the reason, and the relay reached. Starting the engine, creating an invite, joining and leaving run in the background: the window shows what is in progress and never freezes.
+«Sync» in the top bar, or the sync summary at the right of the status strip («Sync off», «Sync: 2 of 3 peers online», …), opens the window; Escape closes it. It shows whether sync is on, this device's id, «Create invite code» (a short code such as `4821-tiger-lamp`, large, with «Copy code», a countdown («Expires in …», 10 minutes), the state (waiting, joined, cancelled, expired) and «Cancel»; «Show QR and full ticket» opens the QR code of the full ticket, the ticket text and «Copy ticket»: the ticket is a password for your notes, share it privately), «Join» with a pasted code or ticket, «Turn sync off», the network mode (Internet or LAN only; changing it restarts the engine), the devices with the words «online» or «offline», notes the engine cannot sync marked «blocked» with the reason, and the relay reached. Starting the engine, creating an invite, joining and leaving run in the background: the window shows what is in progress and never freezes.
 
 The app starts the sync engine for a vault only when that vault already has a sync group, or when you create an invite or join from this window. **A vault that never used sync never contacts the network.** If another process runs the engine for the vault (for example `ns sync run`), the window says so and shows its status read-only; the app does not start a second engine. Switching vaults and quitting stop the engine first (waiting up to 10 seconds).
+
+### Joining from the welcome screen
+
+On the welcome screen, «Join a shared vault» takes the «Invite code or ticket», a «Folder for shared vaults» (default `Neurospace` in your home folder; «Choose folder» opens a picker) and a «LAN only» switch (off by default). The app creates a folder named after the inviter's vault inside it (`name (2)`, `name (3)` if it exists; a ticket carries no name, so the folder is `Shared vault`), opens it as a vault and joins. If the join fails, the error is shown, nothing half-made is left (a folder the join created is removed only if still empty) and the welcome screen stays usable. The next start reopens the joined vault.
+
+The welcome screen also lists «Recent vaults» (up to 8, most recent first; one that is gone is dimmed and can be removed). When opening a vault fails, the error stays on the screen with a «Retry» button, and an `app.json` that cannot be read is kept and reported instead of being replaced by defaults.
+
+The app writes a log, `neurospace.log` (rotated at 1 MiB to `neurospace.log.1`), in the state base folder (see [State directory](#state-directory)): `%LOCALAPPDATA%\neurospace` on Windows, `~/.local/share/neurospace` on Linux. It never holds a ticket, an invite code, the group secret or note text.
 
 ### Look
 
@@ -219,7 +227,7 @@ Windows (tried on Windows 11 only) or a Linux desktop (X11 or Wayland) with a wo
 | `ns graph [--around <PATH>] [--depth <N>]` | The link graph, or the part around a note. | `ns graph`, `ns graph --around Home.md --depth 2` |
 | `ns tags` | Every tag with its note count. | `ns tags`, `ns --json tags` |
 | `ns mcp` | Run the MCP server on stdio until stdin closes. | `ns --vault ~/notes mcp` |
-| `ns sync run \| invite \| join <TICKET> \| leave \| status` | Sync the vault with your other devices; see [Sync between devices](#sync-between-devices). | `ns sync run`, `ns sync invite` |
+| `ns sync run \| invite [--code] \| join <CODE-OR-TICKET> \| leave \| status` | Sync the vault with your other devices; see [Sync between devices](#sync-between-devices). | `ns sync run`, `ns sync invite --code` |
 
 Exit code 0 means success, 1 an operation error (one line on stderr), 2 a usage error.
 
@@ -293,9 +301,21 @@ Valid notes: the `.md` files `ns list` shows. Files that `ns list` ignores (not 
 
 ### Pairing, in one direction only
 
-1. On the first device: `ns sync run` (leave it running). Its first lines on stderr give the device id and the addresses it listens on.
-2. On the same device, in another terminal: `ns sync invite`. It prints a ticket (`ns1/...`). With the engine running, the ticket carries the device's addresses as hints; without it, `invite` still works, but the ticket has none.
+With a short code (the easy way):
+
+1. On the first device: `ns sync run` (leave it running; `invite --code` refuses to start without it).
+2. In another terminal: `ns sync invite --code`. It prints a code like `4821-tiger-lamp` and waits in the foreground, up to 10 minutes, until the other device uses it (exit code 0) or the invite ends (non-zero).
+3. On the second device: `ns sync join 4821-tiger-lamp`, then `ns sync run`. Typing is forgiving: case and the separators (`-`, space, `.`) do not matter, and a word may be its first four letters (`4821 TIGE lamp`). A wrong word count or an unknown word is rejected without touching the network.
+
+The joiner looks for the invite for up to 30 seconds. If it is not found: «no invite found for this code; if the other device is on another network, both must use Internet mode». The code works once and expires after 10 minutes. See [Invite codes and security](#invite-codes-and-security) before relying on it.
+
+With a ticket (long, but nothing to type twice):
+
+1. On the first device: `ns sync run`.
+2. In another terminal: `ns sync invite`. It prints a ticket (`ns1/...`). With the engine running, the ticket carries the device's addresses as hints; without it, `invite` still works, but the ticket has none.
 3. On the second device: `ns sync join <TICKET>`, then `ns sync run`. The second device dials the first, and from then on both sync whenever both are online.
+
+The desktop app does the same from the Sync window and the welcome screen (see above), and its «Show QR and full ticket» section shows the ticket as a QR code.
 
 A ticket is a password: anyone who has it joins the group and receives every note. Share it only over a private channel, and run `ns sync leave` on a device you no longer trust. Do not make two devices join each other's tickets at the same time: each then takes the other's secret and they never sync. If that happened, run `ns sync join` again on one of them with a fresh ticket from the other.
 
@@ -315,6 +335,15 @@ In both modes, devices on the same network also find each other by mDNS, unless 
 Verification status of `internet`: on the development machine (Windows 11) a bare endpoint with iroh's default preset, run by a test and not by `ns sync run`, came online in three runs on 2026-11-17 (after about 25.6 s, under 15.5 s and 0.7 s); an earlier test on 2026-11-15 never came online, cause unknown. Sync between two devices on different networks through this mode has not been verified. Verification status of `lan`: discovery between two real machines is not verified; the tests pair two processes on one machine through loopback.
 
 **Troubleshooting.** In `internet` mode, `ns sync status` shows the relay the device reached. If it stays at "none yet", something on this computer or network blocks `ns` from going out (an application firewall, a corporate filter): allow `ns` (and later `neurospace`) outbound HTTPS and UDP. `lan` mode with address hints is not affected.
+
+### Invite codes and security
+
+A short code is a password typed by a person, so it is short on purpose. It has a public part, a 4-digit number (`0000` to `9999`) that lets the joiner find the inviter, and a secret part, two words of the 2048-word BIP39 list: about 2^22 (4.2 million) combinations. What keeps that safe:
+
+- **One attempt.** The two devices run a password-authenticated key exchange (SPAKE2) over the code, then confirm the key to each other. The exchange gives an eavesdropper nothing to test guesses against offline, and an invite accepts a single attempt: a wrong guess cancels it (the inviter sees «Someone tried a wrong code; the invite was cancelled. Create a new one.»), so a guesser gets one guess in about 4.2 million per invite. An invite also ends after one successful join or after 10 minutes. The ticket travels encrypted under the exchanged key, never in the clear.
+- **The nameplate is public.** The 4-digit number is not secret: the inviter's temporary rendezvous endpoint has an id computed from it alone, which is how the joiner finds it, so anyone can compute that id, find live invites by trying all 10 000, or occupy one. That lets someone disturb an invite (it is cancelled and you create another) or spend its single attempt; it never lets them read a note. Two invites that pick the same number at the same time can make one of them fail; the joiner is told to ask for a new code.
+- **`spake2` has never been independently audited.** The exchange uses the `spake2` crate (version pinned exactly in `Cargo.toml`), which has had no independent security audit; it was accepted on that basis. If that is not enough for your notes, use a ticket (or the QR code of the ticket), which does not depend on it, and share it over a channel you trust.
+- A ticket, the QR code and the group secret remain passwords for your notes. Neither a code nor a ticket is written to a log or a notice.
 
 ### State directory
 
@@ -422,7 +451,9 @@ All of these were taken on a development machine with other applications running
 - The folder dialog («Open a folder») was compiled but never opened.
 - Windows 10 (only Windows 11 was tried).
 - The MCP server with the real Claude Code and Claude Desktop clients: it was tested with hand-written JSON-RPC requests and with the `rmcp` test client.
-- The `internet` mode between two real different networks, and mDNS between two real machines.
+- The `internet` mode between two real different networks, and mDNS between two real machines. This includes joining with a short code over the internet: the invite flow was tested between processes and in the headless UI tests, not between two real machines on different networks.
+- The `spake2` crate has not been independently audited (see [Invite codes and security](#invite-codes-and-security)).
+- The invite window, the QR code and the welcome-screen join were not used by a person on a real display; the QR code was not scanned.
 - Sync started from the GUI between two real machines: the GUI tests use a fake sync control and never start the engine or touch the network.
 - The graph's memory on Windows after the node drawing change, and its rest by the layout's own rule in a GUI with a hardware GPU (shown only by the headless release tests; under Linux software OpenGL the 10-second cap ended the animation).
 - On Windows the app's first «Opening the vault…» on a vault just written or copied, or right after installing a new build, can take a minute or more (seen, not proven to be Defender).
