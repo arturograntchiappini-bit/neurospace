@@ -33,25 +33,29 @@ check_platform() {
     fi
 }
 
-# verify DIR NAME: SHA-256 of DIR/NAME against its line in DIR/SHA256SUMS.
+# verify DIR NAME: SHA-256 of DIR/NAME against its exact line in DIR/SHA256SUMS.
 verify() {
-    grep " \*\{0,1\}$2\$" "$1/SHA256SUMS" > "$1/one.sum" || die "$2 is not listed in SHA256SUMS"
-    if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"
-    elif command -v shasum >/dev/null 2>&1; then sum="shasum -a 256"
+    awk -v n="$2" 'length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/ && ($2 == n || $2 == "*" n) { print $1 "  " n }' \
+        "$1/SHA256SUMS" > "$1/one.sum"
+    [ -s "$1/one.sum" ] || die "$2 is not listed in SHA256SUMS"
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$1" && sha256sum -c one.sum >/dev/null 2>&1) || die "checksum mismatch for $2: nothing was installed"
+    elif command -v shasum >/dev/null 2>&1; then
+        (cd "$1" && shasum -a 256 -c one.sum >/dev/null 2>&1) || die "checksum mismatch for $2: nothing was installed"
     else die "need sha256sum or shasum"; fi
-    (cd "$1" && $sum -c one.sum >/dev/null 2>&1) || die "checksum mismatch for $2: nothing was installed"
 }
 
 # put MODE SRC DEST: copy to a temporary name beside DEST, then rename over it.
 put() {
     mkdir -p "$(dirname "$3")"
-    install -m "$1" "$2" "$3.new.$$"
-    mv -f "$3.new.$$" "$3"
+    if ! install -m "$1" "$2" "$3.new.$$" || ! mv -f "$3.new.$$" "$3"; then
+        rm -f "$3.new.$$"; die "cannot write $3"
+    fi
 }
 
 # write_desktop SRC DEST BINDIR: copy the desktop file with an absolute, quoted Exec.
 write_desktop() {
-    while IFS= read -r line; do
+    while IFS= read -r line || [ -n "$line" ]; do
         case $line in
             Exec=*) printf 'Exec="%s/neurospace" %%f\n' "$3" ;;
             *) printf '%s\n' "$line" ;;
@@ -62,12 +66,17 @@ write_desktop() {
 
 # download DIR VERSION: fetch and verify the tarball into DIR; prints the version used.
 download() {
-    base=${NEUROSPACE_BASE_URL:-$REPO_URL/latest/download}
-    [ -z "$2" ] || base=${NEUROSPACE_BASE_URL:-$REPO_URL/download/v$2}
-    fetch "$base/SHA256SUMS" "$1/SHA256SUMS"
-    ver=$2
-    [ -n "$ver" ] || ver=$(sed -n 's/.*neurospace-\(.*\)-linux-x86_64\.tar\.gz$/\1/p' "$1/SHA256SUMS" | head -n 1)
+    ver=$2; base=${NEUROSPACE_BASE_URL:-}
+    if [ -z "$base" ]; then
+        if [ -n "$ver" ]; then base=$REPO_URL/download/v$ver; else base=$REPO_URL/latest/download; fi
+    fi
+    fetch "$base/SHA256SUMS" "$1/SHA256SUMS.raw"
+    tr -d '\r' < "$1/SHA256SUMS.raw" > "$1/SHA256SUMS"
+    [ -n "$ver" ] || ver=$(sed -n -E 's/^[0-9a-fA-F]{64} [ *]neurospace-([0-9A-Za-z._+-]+)-linux-x86_64\.tar\.gz$/\1/p' "$1/SHA256SUMS" | head -n 1)
     [ -n "$ver" ] || die "SHA256SUMS lists no Linux tarball"
+    case $ver in *[!0-9A-Za-z._+-]*) die "invalid version $ver" ;; esac
+    # Pin to the resolved version so a release published meanwhile cannot mix assets.
+    [ -n "${NEUROSPACE_BASE_URL:-}" ] || base=$REPO_URL/download/v$ver
     fetch "$base/neurospace-$ver-linux-x86_64.tar.gz" "$1/neurospace-$ver-linux-x86_64.tar.gz"
     verify "$1" "neurospace-$ver-linux-x86_64.tar.gz"
     echo "$ver"
@@ -76,6 +85,7 @@ download() {
 do_install() {
     check_platform
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
     ver=$(download "$tmp" "$1")
     top="neurospace-$ver-linux-x86_64"
     tar -xzf "$tmp/$top.tar.gz" -C "$tmp" || die "cannot unpack the tarball"
@@ -90,21 +100,21 @@ do_install() {
     update-desktop-database "$2/share/applications" >/dev/null 2>&1 || true
     gtk-update-icon-cache -f -t "$2/share/icons/hicolor" >/dev/null 2>&1 || true
     echo "Installed Neurospace $ver in $2/bin (run: neurospace, or ns --help)"
-    case ":$PATH:" in *":$2/bin:"*) ;; *) echo "Add $2/bin to your PATH to run ns from any folder." ;; esac
+    case ":${PATH:-}:" in *":$2/bin:"*) ;; *) echo "Add $2/bin to your PATH to run ns from any folder." ;; esac
 }
 
 do_uninstall() {
     rm -f "$1/bin/neurospace" "$1/bin/ns" "$1/share/applications/neurospace.desktop" \
         "$1/share/icons/hicolor/256x256/apps/neurospace.png"
     update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
-    echo "Removed Neurospace from $1. Your vaults and $STATE_DIR were left alone."
+    echo "Removed Neurospace from $1."
 }
 
 # confirm_purge: ask on the terminal; refuse without one.
 confirm_purge() {
     ( : </dev/tty ) 2>/dev/null || die "--purge needs an interactive confirmation: run it from a terminal"
     printf 'Delete the sync state folder %s ? Type yes to confirm: ' "$STATE_DIR" >/dev/tty
-    read -r answer </dev/tty
+    read -r answer </dev/tty || answer=""
     [ "$answer" = "yes" ] || die "not confirmed: nothing was removed"
 }
 
@@ -116,15 +126,16 @@ main() {
         case $1 in
             --version) [ $# -ge 2 ] || die "--version needs a value"; version=$2; shift ;;
             --prefix) [ $# -ge 2 ] || die "--prefix needs a value"; prefix=$2; shift ;;
-            --uninstall) action=uninstall ;;
+            --uninstall) [ "$action" = purge ] || action=uninstall ;;
             --purge) action=purge ;;
             *) die "unknown option $1 (use --version, --uninstall, --purge, --prefix)" ;;
         esac
         shift
     done
+    case $prefix in /*) ;; *) die "--prefix must be an absolute path" ;; esac
     case $action in
         install) do_install "$version" "$prefix" ;;
-        uninstall) do_uninstall "$prefix" ;;
+        uninstall) do_uninstall "$prefix"; echo "Your vaults and $STATE_DIR were left alone." ;;
         purge) confirm_purge; do_uninstall "$prefix"; rm -rf "$STATE_DIR"; echo "Removed $STATE_DIR" ;;
     esac
 }

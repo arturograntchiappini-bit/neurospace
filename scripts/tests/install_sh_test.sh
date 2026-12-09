@@ -32,6 +32,7 @@ mk_release() {
         chmod 755 "$dir/stage/$top/$b"
     done
     cp /repo/packaging/linux/neurospace.desktop "$dir/stage/$top/"
+    printf 'X-Test=last' >> "$dir/stage/$top/neurospace.desktop"  # no trailing newline
     echo png > "$dir/stage/$top/neurospace.png"
     echo readme > "$dir/stage/$top/README.md"
     tar -czf "$dir/$top.tar.gz" -C "$dir/stage" "$top"
@@ -45,13 +46,15 @@ inst() { HOME="$H" NEUROSPACE_BASE_URL="file://$REL" sh /repo/scripts/install.sh
 test_install() {
     inst >/dev/null || fail "install exited non-zero"
     [ "$("$H/.local/bin/ns" --version)" = "ns 9.9.9" ] || fail "ns --version"
-    grep -q '^Exec="\?/' "$H/.local/share/applications/neurospace.desktop" || fail "Exec not absolute"
+    d="$H/.local/share/applications/neurospace.desktop"
+    grep -Fqx "Exec=\"$H/.local/bin/neurospace\" %f" "$d" || fail "Exec not the quoted absolute path"
+    grep -Fqx 'X-Test=last' "$d" || fail "unterminated last line of the desktop file was dropped"
     [ -f "$H/.local/share/icons/hicolor/256x256/apps/neurospace.png" ] || fail "icon missing"
     pass "install (HOME with spaces)"
 }
 
 test_upgrade() {
-    REL=$W/rel2 inst >/dev/null || fail "upgrade exited non-zero"
+    ( REL=$W/rel2; inst ) >/dev/null || fail "upgrade exited non-zero"
     [ "$("$H/.local/bin/ns" --version)" = "ns 9.9.10" ] || fail "upgrade did not replace ns"
     [ "$(find "$H/.local/share/applications" -type f | wc -l)" -eq 1 ] || fail "more than one desktop file"
     pass "upgrade keeps one desktop file"
@@ -60,7 +63,7 @@ test_upgrade() {
 # Runs a failing install and checks the previous install (9.9.10) is untouched.
 expect_fail_keeps_old() {
     before=$(cksum < "$H/.local/bin/ns")
-    if REL=$1 inst >/dev/null 2>&1; then fail "$2: expected non-zero exit"; fi
+    if ( REL=$1; inst ) >/dev/null 2>&1; then fail "$2: expected non-zero exit"; fi
     [ "$(cksum < "$H/.local/bin/ns")" = "$before" ] || fail "$2: binary changed"
     [ "$("$H/.local/bin/ns" --version)" = "ns 9.9.10" ] || fail "$2: old ns broken"
     pass "$2 leaves the old install working"
@@ -71,19 +74,32 @@ test_failures() {
     sed 's/^[0-9a-f]*/0000000000000000000000000000000000000000000000000000000000000000/' "$W/bad/SHA256SUMS" > "$W/bad/S" && mv "$W/bad/S" "$W/bad/SHA256SUMS"
     expect_fail_keeps_old "$W/bad" "tampered SHA256SUMS"
     expect_fail_keeps_old "$W/nothing" "missing download"
+    mkdir -p "$W/mid" && cp "$W/rel2/SHA256SUMS" "$W/mid/SHA256SUMS"
+    expect_fail_keeps_old "$W/mid" "valid SHA256SUMS but missing tarball"
 }
 
 test_refusals() {
-    mkdir -p "$W/shim"
+    mkdir -p "$W/shim"; shimpath="$W/shim:$PATH"
     printf '#!/bin/sh\necho aarch64\n' > "$W/shim/uname"
     printf '#!/bin/sh\necho "ldd (GNU libc) 2.17"\n' > "$W/shim/ldd"
     chmod +x "$W/shim/uname" "$W/shim/ldd"
-    if PATH="$W/shim:$PATH" inst >/dev/null 2>"$W/err"; then fail "non-x86_64 accepted"; fi
+    if ( PATH=$shimpath; inst ) >/dev/null 2>"$W/err"; then fail "non-x86_64 accepted"; fi
     grep -qi 'x86_64' "$W/err" || fail "no arch message"
     printf '#!/bin/sh\necho x86_64\n' > "$W/shim/uname"
-    if PATH="$W/shim:$PATH" inst >/dev/null 2>"$W/err"; then fail "old glibc accepted"; fi
+    if ( PATH=$shimpath; inst ) >/dev/null 2>"$W/err"; then fail "old glibc accepted"; fi
     grep -q '2.31' "$W/err" || fail "no glibc message"
     pass "refuses non-x86_64 and glibc < 2.31"
+}
+
+test_version_and_prefix() {
+    P="$W/pfx dir"
+    inst --prefix "$P" --version 9.9.9 >/dev/null || fail "--prefix/--version install failed"
+    [ "$("$P/bin/ns" --version)" = "ns 9.9.9" ] || fail "--version ignored"
+    grep -Fqx "Exec=\"$P/bin/neurospace\" %f" "$P/share/applications/neurospace.desktop" || fail "prefix Exec"
+    if inst --prefix relative >/dev/null 2>&1; then fail "relative --prefix accepted"; fi
+    inst --prefix "$P" --uninstall >/dev/null || fail "prefix uninstall failed"
+    [ -z "$(find "$P" -type f)" ] || fail "files left under the prefix"
+    pass "--version and --prefix"
 }
 
 test_purge_no_tty() {
@@ -108,7 +124,7 @@ run_inside() {
     H="$W/home dir"; mkdir -p "$H"
     mk_release 9.9.9 "$W/rel"; mk_release 9.9.10 "$W/rel2"
     REL=$W/rel
-    test_install; test_upgrade; test_failures; test_refusals; test_purge_no_tty; test_uninstall
+    test_install; test_upgrade; test_failures; test_version_and_prefix; test_refusals; test_purge_no_tty; test_uninstall
     echo "PASS"
 }
 
