@@ -5,6 +5,7 @@ pub mod control;
 mod doc;
 mod engine;
 mod error;
+mod invite_code;
 mod local;
 mod net;
 mod plan;
@@ -19,6 +20,7 @@ pub use auth::{GroupTag, group_tag, proof, verify};
 pub use doc::{Hash32, NoteId, NoteView, SyncDoc, conflict_path, content_hash};
 pub use engine::{Command, DEBOUNCE, EngineEvent, EngineHandle, Network, RESCAN, TICK};
 pub use error::{Result, SyncError};
+pub use invite_code::{InviteCode, InviteInput, parse_invite_input};
 pub use local::{LocalReplica, MAX_PASSES, Outcome};
 pub use net::{DIAL_TIMEOUT, IrohNetwork, ensure_identity, start_engine};
 pub use plan::{

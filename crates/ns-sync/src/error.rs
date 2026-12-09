@@ -20,6 +20,9 @@ pub enum SyncError {
     /// A pairing ticket does not parse.
     #[error("invalid ticket: {0}")]
     InvalidTicket(String),
+    /// A short invite code does not parse. The message never repeats what was typed.
+    #[error("invalid invite code: {0}")]
+    InvalidCode(String),
     /// The engine lock of this vault is held by another process.
     #[error("another sync engine is already running for this vault")]
     AlreadyRunning,
