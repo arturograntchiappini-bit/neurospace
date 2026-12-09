@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 
+use crate::log;
 use crate::state::sync_panel::{Request, SyncControl, SyncPanel, SyncState, SyncWorker};
 use crate::state::{Job, Poll};
 use crate::ui::sync_window::{self, SyncWindowOutcome};
@@ -116,6 +117,10 @@ impl SyncHost {
         for reply in worker.poll() {
             self.panel.apply(reply);
         }
+        // Whatever closed the window, a waiting invite must not outlive it.
+        if !self.window_open {
+            self.panel.cancel_invite(worker);
+        }
         let wait = self.panel.tick(worker, Instant::now(), self.window_open);
         if let Some(wait) = wait {
             ctx.request_repaint_after(wait);
@@ -129,14 +134,19 @@ impl SyncHost {
         match job.poll() {
             Poll::Running => return,
             Poll::Ready(Ok(worker)) => {
+                log::record("sync started");
                 self.panel.mode = worker.mode();
                 if self.leaving {
                     worker.send(Request::Stop);
                 }
                 self.worker = Some(worker);
             }
-            Poll::Ready(Err(error)) => self.panel.state = SyncState::Error(error),
+            Poll::Ready(Err(error)) => {
+                log::record(&format!("sync failed: {error}"));
+                self.panel.state = SyncState::Error(error);
+            }
             Poll::Lost => {
+                log::record("sync worker lost");
                 let lost = "sync stopped unexpectedly".to_owned();
                 self.panel.state = SyncState::Error(lost);
             }
@@ -152,6 +162,7 @@ impl SyncHost {
         let SyncWindowOutcome { request, close } =
             sync_window::show(ctx, p, &mut self.panel, reduce_motion);
         match (request, &self.worker) {
+            (Some(Request::CancelInvite), Some(worker)) => self.panel.cancel_invite(worker),
             (Some(request), Some(worker)) => self.panel.request(worker, request),
             (Some(_), None) => self.panel.error = Some("sync is not available".to_owned()),
             (None, _) => {}
@@ -190,6 +201,13 @@ mod tests {
         fn invite(&mut self) -> Result<String, String> {
             Err("not used".into())
         }
+        fn invite_code(&mut self) -> Result<(String, std::time::Instant), String> {
+            Err("not used".into())
+        }
+        fn invite_state(&mut self) -> Option<ns_sync::InviteState> {
+            None
+        }
+        fn cancel_invite(&mut self) {}
         fn join(&mut self, _ticket: &str) -> Result<(), String> {
             Err("not used".into())
         }

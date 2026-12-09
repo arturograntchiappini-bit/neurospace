@@ -10,8 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ns_sync::{NetMode, Status};
+use ns_sync::{InviteInput, InviteState, NetMode, Status, parse_invite_input};
 
+use crate::log;
 use crate::state::panels::counted;
 
 const WINDOW_REFRESH: Duration = Duration::from_secs(2);
@@ -51,8 +52,16 @@ pub trait SyncControl: Send {
     fn start(&mut self) -> Result<StartOutcome, String>;
     /// A ticket for this device and group; starts the engine if needed.
     fn invite(&mut self) -> Result<String, String>;
-    /// Joins the group of `ticket`; starts the engine if needed.
-    fn join(&mut self, ticket: &str) -> Result<(), String>;
+    /// Starts an invite (and the engine, if needed); returns its code text and when it expires.
+    /// Replaces an invite that still waits.
+    fn invite_code(&mut self) -> Result<(String, Instant), String>;
+    /// Where the invite stands; `None` when there is none. A finished invite is reported once.
+    fn invite_state(&mut self) -> Option<InviteState>;
+    /// Ends a waiting invite and its temporary endpoint; does nothing without one.
+    fn cancel_invite(&mut self);
+    /// Joins the group of `text`, an invite code or a ticket; starts the engine if needed. A code
+    /// is redeemed first, which may take up to 30 s.
+    fn join(&mut self, text: &str) -> Result<(), String>;
     /// Leaves the group, then stops the engine.
     fn leave(&mut self) -> Result<(), String>;
     /// What is known about the engine now; the status file when another process runs it.
@@ -72,6 +81,10 @@ pub enum Request {
     Start,
     /// Create a ticket.
     Invite,
+    /// Create an invite code.
+    InviteCode,
+    /// Cancel the waiting invite.
+    CancelInvite,
     /// Join the group of this ticket.
     Join(String),
     /// Leave the group and stop the engine.
@@ -89,6 +102,8 @@ impl fmt::Debug for Request {
         match self {
             Request::Start => out.write_str("Start"),
             Request::Invite => out.write_str("Invite"),
+            Request::InviteCode => out.write_str("InviteCode"),
+            Request::CancelInvite => out.write_str("CancelInvite"),
             Request::Join(_) => out.write_str("Join(<redacted>)"),
             Request::Leave => out.write_str("Leave"),
             Request::SetMode(mode) => out.debug_tuple("SetMode").field(mode).finish(),
@@ -106,6 +121,10 @@ pub enum Reply {
     Started(Result<StartOutcome, String>),
     /// The ticket, or why there is none.
     Invited(Result<String, String>),
+    /// The code and its expiry, or why there is none.
+    InviteCode(Result<(String, Instant), String>),
+    /// Where the invite stands, sent with every status refresh while one waits.
+    InviteState(Option<InviteState>),
     /// Whether joining worked.
     Joined(Result<(), String>),
     /// Whether leaving worked.
@@ -125,6 +144,11 @@ impl fmt::Debug for Reply {
             Reply::Started(result) => out.debug_tuple("Started").field(result).finish(),
             Reply::Invited(Ok(_)) => out.write_str("Invited(Ok(<redacted>))"),
             Reply::Invited(Err(error)) => write!(out, "Invited(Err({error:?}))"),
+            Reply::InviteCode(Ok((_, expires))) => {
+                write!(out, "InviteCode(Ok(<redacted>, {expires:?}))")
+            }
+            Reply::InviteCode(Err(error)) => write!(out, "InviteCode(Err({error:?}))"),
+            Reply::InviteState(state) => out.debug_tuple("InviteState").field(state).finish(),
             Reply::Joined(result) => out.debug_tuple("Joined").field(result).finish(),
             Reply::Left(result) => out.debug_tuple("Left").field(result).finish(),
             Reply::ModeSet(result) => out.debug_tuple("ModeSet").field(result).finish(),
@@ -202,13 +226,24 @@ fn run(
         wake();
     };
     send(first_reply(control.as_mut()));
+    let mut watching = false;
     // Also ends when the `SyncWorker` is dropped: the engine never outlives its owner.
     while let Ok(request) = inbox.recv() {
+        let refresh = matches!(request, Request::RefreshStatus);
         let Some(reply) = answer(control.as_mut(), request) else {
             break;
         };
+        watching = match &reply {
+            Reply::InviteCode(result) => result.is_ok(),
+            Reply::InviteState(state) => *state == Some(InviteState::Waiting),
+            _ => watching,
+        };
         send(reply);
+        if refresh && watching {
+            send(Reply::InviteState(control.invite_state()));
+        }
     }
+    control.cancel_invite();
     control.stop();
     send(Reply::Stopped);
 }
@@ -226,7 +261,12 @@ fn answer(control: &mut dyn SyncControl, request: Request) -> Option<Reply> {
         // Same rule as the first start: never start an engine for a vault without a group.
         Request::Start => first_reply(control),
         Request::Invite => Reply::Invited(control.invite()),
-        Request::Join(ticket) => Reply::Joined(control.join(&ticket)),
+        Request::InviteCode => Reply::InviteCode(control.invite_code()),
+        Request::CancelInvite => {
+            control.cancel_invite();
+            Reply::InviteState(None)
+        }
+        Request::Join(text) => Reply::Joined(control.join(&text)),
         Request::Leave => Reply::Left(control.leave()),
         Request::SetMode(mode) => Reply::ModeSet(control.set_mode(mode)),
         Request::RefreshStatus => Reply::Status(control.status()),
@@ -249,6 +289,27 @@ pub enum SyncState {
     Error(String),
 }
 
+/// The invite code on screen.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InviteView {
+    /// The code as the other device types it.
+    pub code: String,
+    /// When it stops working.
+    pub expires_at: Instant,
+    /// Where it stands.
+    pub state: InviteState,
+}
+
+impl fmt::Debug for InviteView {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("InviteView")
+            .field("code", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
 /// What the sync window shows and edits.
 pub struct SyncPanel {
     /// Where the engine stands.
@@ -257,7 +318,9 @@ pub struct SyncPanel {
     pub busy: Option<&'static str>,
     /// The ticket made by the last «Create invite».
     pub ticket: Option<String>,
-    /// The text of the «Paste a ticket» field.
+    /// The invite code made by the last «Create invite code», while it is on screen.
+    pub invite: Option<InviteView>,
+    /// The text of the join field (an invite code or a ticket).
     pub join_text: String,
     /// The last status read.
     pub status: Option<Status>,
@@ -277,6 +340,7 @@ impl Default for SyncPanel {
             state: SyncState::Starting,
             busy: None,
             ticket: None,
+            invite: None,
             join_text: String::new(),
             status: None,
             mode: NetMode::Internet,
@@ -296,6 +360,7 @@ impl fmt::Debug for SyncPanel {
             .field("state", &self.state)
             .field("busy", &self.busy)
             .field("ticket", &self.ticket.as_deref().map(hidden))
+            .field("invite", &self.invite)
             .field("join_text", &hidden(&self.join_text))
             .field("status", &self.status)
             .field("mode", &self.mode)
@@ -306,11 +371,14 @@ impl fmt::Debug for SyncPanel {
 
 fn busy_text(request: &Request) -> Option<&'static str> {
     match request {
-        Request::Invite => Some("Creating invite…"),
+        Request::Invite | Request::InviteCode => Some("Creating invite…"),
+        Request::Join(text) if matches!(parse_invite_input(text), Ok(InviteInput::Code(_))) => {
+            Some("Finding the other device…")
+        }
         Request::Join(_) => Some("Joining…"),
         Request::Leave => Some("Turning sync off…"),
         Request::SetMode(_) => Some("Switching mode…"),
-        Request::Start | Request::RefreshStatus | Request::Stop => None,
+        Request::Start | Request::CancelInvite | Request::RefreshStatus | Request::Stop => None,
     }
 }
 
@@ -337,6 +405,8 @@ impl SyncPanel {
                 panel.ticket = Some(ticket);
                 panel.state = SyncState::On;
             }),
+            Reply::InviteCode(result) => self.finish(result, Self::invite_created),
+            Reply::InviteState(state) => self.invite_found(state),
             Reply::Joined(result) => self.finish(result, |panel, ()| {
                 panel.join_text.clear();
                 panel.state = SyncState::On;
@@ -348,6 +418,42 @@ impl SyncPanel {
             }),
             Reply::ModeSet(result) => self.set_mode_done(result),
             Reply::Status(found) => self.status_found(found),
+        }
+    }
+
+    fn invite_created(&mut self, (code, expires_at): (String, Instant)) {
+        log::record("invite created");
+        let state = InviteState::Waiting;
+        self.invite = Some(InviteView {
+            code,
+            expires_at,
+            state,
+        });
+        self.state = SyncState::On;
+    }
+
+    /// Takes in what the control says about the invite; a finished one stays on screen.
+    fn invite_found(&mut self, found: Option<InviteState>) {
+        let Some(view) = &mut self.invite else {
+            return;
+        };
+        let Some(state) = found else {
+            if view.state == InviteState::Waiting {
+                self.invite = None;
+            }
+            return;
+        };
+        if view.state == InviteState::Waiting {
+            log_invite_end(&state);
+        }
+        view.state = state;
+    }
+
+    /// Cancels the waiting invite and takes it off the screen.
+    pub fn cancel_invite(&mut self, worker: &SyncWorker) {
+        if self.invite.take().is_some() {
+            log::record("invite cancelled");
+            worker.send(Request::CancelInvite);
         }
     }
 
@@ -442,6 +548,16 @@ impl SyncPanel {
     }
 }
 
+fn log_invite_end(state: &InviteState) {
+    match state {
+        InviteState::Waiting | InviteState::Cancelled => {}
+        InviteState::Joined => log::record("invite joined"),
+        InviteState::WrongCode => log::record("invite: wrong attempt"),
+        InviteState::Expired => log::record("invite expired"),
+        InviteState::Failed(reason) => log::record(&format!("invite failed: {reason}")),
+    }
+}
+
 fn started_state(result: Result<StartOutcome, String>) -> SyncState {
     match result {
         Ok(StartOutcome::Started) => SyncState::On,
@@ -456,7 +572,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use ns_sync::{NetMode, PeerStatus, Status};
+    use ns_sync::{InviteState, NetMode, PeerStatus, Status};
 
     use super::*;
 
@@ -481,6 +597,7 @@ mod tests {
         configured_after_start: Option<bool>,
         invite: Result<String, String>,
         invite_delay: Duration,
+        invite_state: Option<InviteState>,
         status: Option<Status>,
         mode: NetMode,
         calls: Calls,
@@ -495,6 +612,7 @@ mod tests {
             configured_after_start: None,
             invite: Ok("ns1/SECRET-TICKET".into()),
             invite_delay: Duration::ZERO,
+            invite_state: Some(InviteState::Waiting),
             status: None,
             mode: NetMode::Internet,
             calls: calls.clone(),
@@ -523,6 +641,22 @@ mod tests {
             self.calls.push("invite");
             thread::sleep(self.invite_delay);
             self.invite.clone()
+        }
+
+        fn invite_code(&mut self) -> Result<(String, Instant), String> {
+            self.calls.push("invite_code");
+            Ok((
+                "4821-tiger-lamp".into(),
+                Instant::now() + Duration::from_secs(600),
+            ))
+        }
+
+        fn invite_state(&mut self) -> Option<InviteState> {
+            self.invite_state.clone()
+        }
+
+        fn cancel_invite(&mut self) {
+            self.calls.push("cancel_invite");
         }
 
         fn join(&mut self, _ticket: &str) -> Result<(), String> {
@@ -750,7 +884,90 @@ mod tests {
         let (control, calls) = fake(true);
         let worker = spawn(control);
         assert!(worker.stop_and_join(Duration::from_secs(10)));
-        assert_eq!(calls.all(), ["start", "stop"]);
+        assert_eq!(calls.all(), ["start", "cancel_invite", "stop"]);
+    }
+
+    #[test]
+    fn should_show_the_code_and_report_the_invite_state_with_each_refresh() {
+        let (mut control, _calls) = fake(false);
+        control.invite_state = Some(InviteState::Joined);
+        let worker = spawn(control);
+        let mut panel = SyncPanel::default();
+        apply_next(&mut panel, &worker);
+        panel.request(&worker, Request::InviteCode);
+        assert_eq!(panel.busy, Some("Creating invite…"));
+        apply_next(&mut panel, &worker);
+        let view = panel.invite.as_ref().unwrap();
+        assert_eq!(view.code, "4821-tiger-lamp");
+        assert_eq!(view.state, InviteState::Waiting);
+        assert_eq!(panel.state, SyncState::On);
+        worker.send(Request::RefreshStatus);
+        let got = replies(&worker, 2);
+        assert!(
+            matches!(got[1], Reply::InviteState(Some(InviteState::Joined))),
+            "{got:?}"
+        );
+        for reply in got {
+            panel.apply(reply);
+        }
+        assert_eq!(panel.invite.as_ref().unwrap().state, InviteState::Joined);
+        // A finished invite stays on screen when the control no longer has it.
+        panel.apply(Reply::InviteState(None));
+        assert_eq!(panel.invite.as_ref().unwrap().state, InviteState::Joined);
+    }
+
+    #[test]
+    fn should_drop_a_waiting_invite_the_control_no_longer_has() {
+        let mut panel = running_panel();
+        let soon = Instant::now() + Duration::from_secs(5);
+        panel.apply(Reply::InviteCode(Ok(("4821-tiger-lamp".into(), soon))));
+        panel.apply(Reply::InviteState(None));
+        assert!(panel.invite.is_none());
+    }
+
+    #[test]
+    fn should_cancel_the_invite_on_request_and_forget_it() {
+        let (control, calls) = fake(false);
+        let worker = spawn(control);
+        let mut panel = SyncPanel::default();
+        apply_next(&mut panel, &worker);
+        panel.request(&worker, Request::InviteCode);
+        apply_next(&mut panel, &worker);
+        panel.cancel_invite(&worker);
+        assert!(panel.invite.is_none());
+        assert!(worker.stop_and_join(Duration::from_secs(10)));
+        assert_eq!(calls.all()[..2], ["invite_code", "cancel_invite"]);
+    }
+
+    #[test]
+    fn should_say_that_a_code_is_being_looked_for_when_joining_with_one() {
+        let (control, _calls) = fake(false);
+        let worker = spawn(control);
+        let mut panel = SyncPanel::default();
+        panel.request(&worker, Request::Join("4821 tiger lamp".into()));
+        assert_eq!(panel.busy, Some("Finding the other device…"));
+        panel.request(&worker, Request::Join("ns1/whatever".into()));
+        assert_eq!(panel.busy, Some("Joining…"));
+    }
+
+    #[test]
+    fn should_redact_codes_in_debug() {
+        let soon = Instant::now();
+        let reply = Reply::InviteCode(Ok(("4821-tiger-lamp".into(), soon)));
+        let mut panel = SyncPanel::default();
+        panel.apply(reply);
+        let shown = [
+            format!(
+                "{:?}",
+                Reply::InviteCode(Ok(("4821-tiger-lamp".into(), soon)))
+            ),
+            format!("{panel:?}"),
+            format!("{:?}", Request::Join("4821-tiger-lamp".into())),
+        ];
+        for text in shown {
+            assert!(!text.contains("tiger"), "{text}");
+            assert!(!text.contains("4821"), "{text}");
+        }
     }
 
     #[test]

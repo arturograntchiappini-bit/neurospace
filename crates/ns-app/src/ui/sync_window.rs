@@ -1,11 +1,15 @@
 //! The «Sync» window (spec 8.8 and 9.5): a modal that shows the sync engine and drives it.
 
-use eframe::egui::{
-    Button, Context, Id, Key, Margin, Modal, RichText, ScrollArea, TextEdit, TextStyle, Ui,
-};
-use ns_sync::{NetMode, Status};
+use std::time::{Duration, Instant};
 
-use crate::state::sync_panel::{Request, SyncPanel, SyncState};
+use eframe::egui::{
+    Button, CollapsingHeader, Context, Id, Image, Key, Margin, Modal, RichText, ScrollArea,
+    TextEdit, TextStyle, Ui, vec2,
+};
+use ns_sync::{InviteState, NetMode, Status};
+
+use crate::state::sync_panel::{InviteView, Request, SyncPanel, SyncState};
+use crate::ui::qr::qr_texture;
 use crate::ui::theme::{self, Palette};
 
 const WIDTH: f32 = 440.0;
@@ -19,7 +23,11 @@ const MODE_NOTE: &str = "Internet mode contacts the public discovery and relay s
     iroh project: they see device ids and network addresses, never your notes. \
     LAN only contacts nothing outside your network.";
 const ELSEWHERE_NOTE: &str = "Sync is handled by another process (for example `ns sync run`).";
-const JOIN_HINT: &str = "Paste a ticket";
+const JOIN_HINT: &str = "Paste an invite code or ticket";
+const WRONG_ATTEMPT: &str =
+    "Someone tried a wrong code; the invite was cancelled. Create a new one.";
+const QR_SIZE: f32 = 220.0;
+const COUNTDOWN_REPAINT: Duration = Duration::from_secs(1);
 
 /// What the user did in the window this frame.
 pub struct SyncWindowOutcome {
@@ -123,12 +131,9 @@ fn copy_button(ui: &mut Ui, name: &str) -> bool {
 }
 
 fn controls(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> {
-    if let Some(ticket) = panel.ticket.clone() {
-        ticket_field(ui, p, &ticket);
-    }
     let enabled = panel.busy.is_none() && panel.state != SyncState::Starting;
     ui.add_enabled_ui(enabled, |ui| {
-        let invite = invite_section(ui, p);
+        let invite = invite_section(ui, p, panel);
         let join = join_section(ui, p, &mut panel.join_text);
         let mode = mode_section(ui, p, panel.mode);
         let off = turn_off_section(ui, &panel.state);
@@ -137,25 +142,79 @@ fn controls(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> 
     .inner
 }
 
-fn ticket_field(ui: &mut Ui, p: &Palette, ticket: &str) {
-    theme::section_label(ui, p, "TICKET");
-    let mut shown = ticket;
+/// The QR code, the ticket and its warning; the ticket is made when the section is first opened.
+fn ticket_body(ui: &mut Ui, p: &Palette, panel: &SyncPanel) {
+    let Some(ticket) = &panel.ticket else {
+        note(ui, p, "Creating the ticket…");
+        return;
+    };
+    if let Some(texture) = qr_texture(ui.ctx(), ticket) {
+        let image = Image::new(&texture)
+            .fit_to_exact_size(vec2(QR_SIZE, QR_SIZE))
+            .alt_text("QR code of the invite ticket");
+        ui.add(image);
+    }
+    let mut shown = ticket.as_str();
     let field = TextEdit::multiline(&mut shown)
         .font(TextStyle::Monospace)
         .desired_rows(TICKET_ROWS)
         .desired_width(f32::INFINITY);
     ui.add(field).accessible_name("Invite ticket");
     if copy_button(ui, "Copy ticket") {
-        ui.ctx().copy_text(ticket.to_owned());
+        ui.ctx().copy_text(ticket.clone());
     }
     note(ui, p, TICKET_WARNING);
 }
 
-fn invite_section(ui: &mut Ui, p: &Palette) -> Option<Request> {
-    theme::section_label(ui, p, "INVITE");
-    ui.button("Create invite")
+fn invite_section(ui: &mut Ui, p: &Palette, panel: &SyncPanel) -> Option<Request> {
+    theme::section_label(ui, p, "INVITE A DEVICE");
+    let mut request = ui
+        .button("Create invite code")
         .clicked()
-        .then_some(Request::Invite)
+        .then_some(Request::InviteCode);
+    if let Some(view) = &panel.invite {
+        request = request.or(invite_view(ui, p, view));
+    }
+    let ticket = CollapsingHeader::new("Show QR and full ticket")
+        .id_salt("ticket")
+        .show(ui, |ui| {
+            ticket_body(ui, p, panel);
+        });
+    let wanted = ticket.body_returned.is_some() && panel.ticket.is_none();
+    let idle = panel.busy.is_none() && panel.error.is_none();
+    request.or((wanted && idle).then_some(Request::Invite))
+}
+
+fn invite_view(ui: &mut Ui, p: &Palette, view: &InviteView) -> Option<Request> {
+    ui.label(RichText::new(&view.code).monospace().size(28.0).strong());
+    if copy_button(ui, "Copy code") {
+        ui.ctx().copy_text(view.code.clone());
+    }
+    if view.state == InviteState::Waiting {
+        let left = view.expires_at.saturating_duration_since(Instant::now());
+        note(ui, p, &format!("Expires in {}", countdown(left)));
+        ui.ctx().request_repaint_after(COUNTDOWN_REPAINT);
+    }
+    ui.label(invite_state_line(&view.state));
+    ui.button("Cancel")
+        .clicked()
+        .then_some(Request::CancelInvite)
+}
+
+fn countdown(left: Duration) -> String {
+    let secs = left.as_secs();
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+fn invite_state_line(state: &InviteState) -> String {
+    match state {
+        InviteState::Waiting => "Waiting…".to_owned(),
+        InviteState::Joined => "Joined ✓".to_owned(),
+        InviteState::WrongCode => WRONG_ATTEMPT.to_owned(),
+        InviteState::Expired => "The invite expired. Create a new one.".to_owned(),
+        InviteState::Cancelled => "The invite was cancelled.".to_owned(),
+        InviteState::Failed(reason) => format!("The invite failed: {reason}"),
+    }
 }
 
 fn join_section(ui: &mut Ui, p: &Palette, text: &mut String) -> Option<Request> {

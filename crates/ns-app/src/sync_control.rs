@@ -5,12 +5,15 @@
 
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ns_sync::{
-    EngineHandle, NetConfig, NetMode, Result, StateDir, Status, SyncError, Ticket, control,
-    start_engine, unix_now,
+    EngineHandle, InviteCode, InviteHost, InviteInput, InvitePayload, InviteState, NetConfig,
+    NetMode, REDEEM_TIMEOUT, RedeemOptions, Result, StateDir, Status, SyncError, Ticket, control,
+    parse_invite_input, redeem, start_engine, unix_now,
 };
 
+use crate::log;
 use crate::state::sync_panel::{EngineStatus, StartOutcome, SyncControl};
 
 /// How an engine is started; a test replaces it so that no engine or network is needed.
@@ -30,6 +33,8 @@ pub struct EngineControl {
     engine_expected: bool,
     /// The last status read from the file; stands in when a later read fails.
     last_status: Option<Status>,
+    /// The invite that waits for another device; dropping it stops its temporary endpoint.
+    invite: Option<InviteHost>,
 }
 
 impl EngineControl {
@@ -50,6 +55,7 @@ impl EngineControl {
             start,
             engine_expected: false,
             last_status: None,
+            invite: None,
         })
     }
 
@@ -111,8 +117,28 @@ impl EngineControl {
         }
     }
 
+    /// Asks the inviter for its ticket; blocks up to `REDEEM_TIMEOUT`.
+    fn redeem_code(&self, code: &InviteCode) -> std::result::Result<Ticket, String> {
+        let options = RedeemOptions {
+            config: self.state.config().map_err(text)?,
+            hints: Vec::new(),
+            timeout: REDEEM_TIMEOUT,
+        };
+        match redeem(code, &options) {
+            Ok(payload) => {
+                log::record("invite redeemed");
+                Ok(payload.ticket)
+            }
+            Err(error) => {
+                log::record(&format!("redeem failed: {error}"));
+                Err(text(error))
+            }
+        }
+    }
+
     /// Ends our engine and waits for it; says nothing about whether that was asked for.
     fn halt(&mut self) {
+        self.cancel_invite();
         if let Some(engine) = self.handle.take() {
             // A panicked engine thread has nothing left to stop.
             let _ = engine.shutdown();
@@ -144,13 +170,48 @@ impl SyncControl for EngineControl {
         self.with_engine(EngineHandle::invite)
     }
 
-    fn join(&mut self, ticket: &str) -> std::result::Result<(), String> {
-        // Parsed before anything starts: a mistyped ticket must not bring the network up.
-        let ticket: Ticket = ticket.parse().map_err(text)?;
+    fn invite_code(&mut self) -> std::result::Result<(String, Instant), String> {
+        self.cancel_invite();
+        let ticket = self.with_engine(EngineHandle::invite)?;
+        let ticket = ticket.parse().map_err(text)?;
+        let vault_name = self.vault_root.file_name().unwrap_or_default();
+        let payload = InvitePayload {
+            ticket,
+            vault_name: vault_name.to_string_lossy().into_owned(),
+        };
+        let config = self.state.config().map_err(text)?;
+        let (host, code) = InviteHost::start(payload, &config).map_err(text)?;
+        let expires = host.expires_at();
+        self.invite = Some(host);
+        Ok((code.to_string(), expires))
+    }
+
+    fn invite_state(&mut self) -> Option<InviteState> {
+        let state = self.invite.as_ref()?.state();
+        if state != InviteState::Waiting {
+            // The invite is over: its endpoint stops now, the window keeps the last word.
+            self.invite = None;
+        }
+        Some(state)
+    }
+
+    fn cancel_invite(&mut self) {
+        if let Some(mut host) = self.invite.take() {
+            host.cancel();
+        }
+    }
+
+    fn join(&mut self, input: &str) -> std::result::Result<(), String> {
+        // Parsed before anything starts: a mistyped code or ticket must not bring the network up.
+        let ticket = match parse_invite_input(input).map_err(text)? {
+            InviteInput::Ticket(ticket) => ticket,
+            InviteInput::Code(code) => self.redeem_code(&code)?,
+        };
         self.with_engine(|engine| engine.join(&ticket.to_string()))
     }
 
     fn leave(&mut self) -> std::result::Result<(), String> {
+        self.cancel_invite();
         let Some(engine) = self.running() else {
             return control::leave(&self.state).map(drop).map_err(text);
         };
@@ -286,7 +347,7 @@ mod tests {
         }
         let (mut control, _dir) = control_with(counting_start);
         let error = control.join("garbage").unwrap_err();
-        assert!(error.contains("invalid ticket"), "{error}");
+        assert!(error.contains("invalid"), "{error}");
         assert_eq!(STARTS.load(Ordering::SeqCst), 0);
         assert!(!control.configured());
     }
