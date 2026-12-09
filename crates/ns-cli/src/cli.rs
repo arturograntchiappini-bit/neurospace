@@ -104,10 +104,14 @@ pub enum SyncAction {
     /// Run the sync engine in the foreground until Ctrl+C or until the vault leaves its group.
     Run,
     /// Print a ticket that lets another device join this vault's group; the ticket is a password.
-    Invite,
-    /// Join the group of a ticket from another device.
+    Invite {
+        /// Print a short code instead, and wait up to 10 minutes for the other device to use it.
+        #[arg(long)]
+        code: bool,
+    },
+    /// Join the group of a short code or a ticket from another device.
     Join {
-        /// The ticket printed by `ns sync invite`.
+        /// The short code (`ns sync invite --code`) or the ticket (`ns sync invite`).
         ticket: TicketArg,
     },
     /// Leave the group; the notes stay where they are.
