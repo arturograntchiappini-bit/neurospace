@@ -133,9 +133,9 @@ To pick a version or a Linux prefix, pass options. Linux: `curl -fsSL <url> | sh
 **Uninstall**
 
 - Windows: «Settings» → «Installed apps» → Neurospace → Uninstall, or run the `irm` line after `$env:NEUROSPACE_UNINSTALL = '1'`, or `.\install.ps1 -Uninstall`.
-- Linux: `curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh -s -- --uninstall`.
+- Linux: `curl -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh -s -- --uninstall`. If you installed with `--prefix`, pass the same `--prefix` again.
 
-Uninstall removes the programs, shortcut or desktop entry, icon and `PATH` entry, and never touches your vaults or the sync state. `--purge` (Linux) or `-Purge` / `$env:NEUROSPACE_PURGE = '1'` (Windows) also removes the sync state folder (`%LOCALAPPDATA%\neurospace`, `~/.local/share/neurospace`) after you confirm in a terminal; it refuses to run without one.
+Uninstall removes the programs, shortcut or desktop entry, icon and, on Windows, the `PATH` entry, and never touches your vaults or the sync state. `--purge` (Linux) or `-Purge` / `$env:NEUROSPACE_PURGE = '1'` (Windows) also removes the sync state folder (`%LOCALAPPDATA%\neurospace`; on Linux `${XDG_DATA_HOME:-~/.local/share}/neurospace`) after you confirm in a terminal; it refuses to run without one.
 
 **Unsigned binaries.** The programs and the scripts are not code-signed. Windows SmartScreen may warn about `neurospace.exe` on first run («More info» → «Run anyway»). The checksum in `SHA256SUMS` comes from the same release, so it detects a corrupted download, not a tampered release; read the script first if you want (`install.ps1` and `install.sh` are in [`scripts`](scripts)).
 
@@ -478,7 +478,7 @@ These are left out on purpose:
 - Removing another device from a sync group, or changing the group secret: a device can only leave by itself.
 - Shrinking the sync history, and vaults much larger than about 10 000 notes and 100 MB.
 - A remote (HTTP) MCP server and claude.ai custom connectors, which need a public address and so contradict the serverless goal; the stdio server covers Claude Code and Claude Desktop.
-- Installers, AppImage, auto-update.
+- Native packages (MSI/MSIX, winget, `.deb`/`.rpm`, AppImage, Flatpak) and auto-update.
 - Encryption of notes on disk: they are plain files, as in Obsidian.
 
 <p align="center">
@@ -495,7 +495,7 @@ This is level 1. Further levels of the architecture are planned; what is listed 
 
 There is no schedule and no promise. The limits above are where a later version could go if there is a reason to:
 
-- Packaging for Linux beyond the tarball (`.deb`, AppImage, Flatpak) and an installer for Windows.
+- Native packages (MSI/MSIX, winget, `.deb`/`.rpm`, AppImage, Flatpak) and auto-update, beyond the one-line installers.
 - Syncing attachments and empty folders, and showing images in the preview.
 - Rewriting links on rename, and reading tags from YAML front matter.
 - Removing a device from a group and rotating the group secret; compacting the sync history.
