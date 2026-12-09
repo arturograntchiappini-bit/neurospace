@@ -15,20 +15,25 @@ static LOG: OnceLock<Mutex<LogFile>> = OnceLock::new();
 
 struct LogFile {
     path: PathBuf,
-    file: File,
+    /// `None` between a rotation and the next write, so a failed reopen is retried.
+    file: Option<File>,
     size: u64,
+}
+
+fn open_append(path: &Path) -> io::Result<File> {
+    OpenOptions::new().create(true).append(true).open(path)
 }
 
 impl LogFile {
     fn open(path: &Path) -> io::Result<LogFile> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let file = open_append(path)?;
         let size = file.metadata()?.len();
         Ok(LogFile {
             path: path.to_path_buf(),
-            file,
+            file: Some(file),
             size,
         })
     }
@@ -39,16 +44,25 @@ impl LogFile {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs());
         // shortcut: seconds since the epoch, no date formatting; upgrade if people read the log by eye.
-        let text = format!("{seconds} {}\n", line.replace('\n', " "));
-        if self.size + text.len() as u64 > LOG_MAX_BYTES {
+        let flat = line.replace(['\r', '\n'], " ");
+        let text = format!("{seconds} {flat}\n");
+        let len = text.len() as u64;
+        if self.size > 0 && self.size + len > LOG_MAX_BYTES {
             self.rotate()?;
         }
-        self.file.write_all(text.as_bytes())?;
-        self.size += text.len() as u64;
+        let file = match &mut self.file {
+            Some(file) => file,
+            empty => empty.insert(open_append(&self.path)?),
+        };
+        file.write_all(text.as_bytes())?;
+        self.size += len;
         Ok(())
     }
 
+    /// Moves the file to `<name>.1`. The handle is closed first: Windows will not rename an open
+    /// file. The size resets only once the rename worked.
     fn rotate(&mut self) -> io::Result<()> {
+        self.file = None;
         let mut old = self.path.clone().into_os_string();
         old.push(".1");
         let old = PathBuf::from(old);
@@ -58,10 +72,6 @@ impl LogFile {
             _ => {}
         }
         fs::rename(&self.path, &old)?;
-        self.file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
         self.size = 0;
         Ok(())
     }
@@ -118,5 +128,38 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text.lines().count(), 1);
         assert!(text.trim_end().ends_with(" a b"), "{text}");
+    }
+
+    #[test]
+    fn should_not_rotate_an_empty_file_for_one_oversized_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("neurospace.log");
+        let mut log = LogFile::open(&path).unwrap();
+        log.append(&"x".repeat(LOG_MAX_BYTES as usize + 10))
+            .unwrap();
+        assert!(!dir.path().join("neurospace.log.1").exists());
+    }
+
+    #[test]
+    fn should_keep_one_old_file_within_the_limit_after_rotating_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("neurospace.log");
+        let mut log = LogFile::open(&path).unwrap();
+        let line = "x".repeat(1023);
+        for _ in 0..2300 {
+            log.append(&line).unwrap();
+        }
+        let old = std::fs::metadata(dir.path().join("neurospace.log.1")).unwrap();
+        assert!(old.len() <= LOG_MAX_BYTES);
+        assert!(!dir.path().join("neurospace.log.2").exists());
+    }
+
+    #[test]
+    fn should_strip_carriage_returns_from_a_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("neurospace.log");
+        let mut log = LogFile::open(&path).unwrap();
+        log.append("a\r\nb").unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains('\r'));
     }
 }

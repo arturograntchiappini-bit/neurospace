@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use eframe::egui::load::SizedTexture;
-use eframe::egui::{Button, CentralPanel, Image, Key, Margin, RichText, TextEdit, Ui, vec2};
+use eframe::egui::{
+    Button, CentralPanel, Image, Key, Margin, RichText, ScrollArea, TextEdit, Ui, vec2,
+};
 
 use crate::state::welcome::WelcomeForm;
 use crate::ui::logo::Logo;
@@ -39,13 +41,16 @@ pub fn show(
 ) -> Option<WelcomeAction> {
     let mut chosen = form.poll_picker().map(WelcomeAction::Open);
     CentralPanel::no_frame().show(ui, |ui| {
-        ui.add_space(((ui.available_height() - CARD_HEIGHT) / 2.0).max(0.0));
-        ui.vertical_centered(|ui| {
-            let card = theme::glass_frame(p).inner_margin(Margin::same(CARD_PADDING));
-            card.show(ui, |ui| {
-                ui.set_width(CARD_WIDTH);
-                show_logo(ui, inputs.logo);
-                chosen = card_contents(ui, p, form, inputs.recent).or(chosen.take());
+        // Scrolls when the card (eight recent vaults, an error) is taller than a small window.
+        ScrollArea::vertical().show(ui, |ui| {
+            ui.add_space(((ui.available_height() - CARD_HEIGHT) / 2.0).max(0.0));
+            ui.vertical_centered(|ui| {
+                let card = theme::glass_frame(p).inner_margin(Margin::same(CARD_PADDING));
+                card.show(ui, |ui| {
+                    ui.set_width(CARD_WIDTH);
+                    show_logo(ui, inputs.logo);
+                    chosen = card_contents(ui, p, form, inputs.recent).or(chosen.take());
+                });
             });
         });
     });

@@ -89,6 +89,9 @@ impl Settings {
     /// Takes `path` out of the recent list.
     pub fn forget_vault(&mut self, path: &Path) {
         self.recent_vaults.retain(|known| known != path);
+        if self.last_vault.as_deref() == Some(path) {
+            self.last_vault = None;
+        }
     }
 
     /// Writes `path` through a temporary file, creating the parent folder.

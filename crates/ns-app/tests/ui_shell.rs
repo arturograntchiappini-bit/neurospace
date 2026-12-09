@@ -369,3 +369,56 @@ fn welcome_should_show_retry_after_a_failed_reopen() {
         app.screen_name() == "vault"
     });
 }
+
+#[test]
+fn should_keep_an_unreadable_app_json_untouched_when_closing_without_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("app.json");
+    fs::write(&settings_path, "{ not json").unwrap();
+    let mut harness = harness_from(AppOptions {
+        settings_path: settings_path.clone(),
+        state_base: dir.path().join("state"),
+        vault: None,
+    });
+    harness.run();
+    harness.state_mut().on_exit(None);
+    assert_eq!(fs::read_to_string(&settings_path).unwrap(), "{ not json");
+}
+
+#[test]
+fn welcome_should_say_why_the_settings_file_was_not_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("app.json");
+    fs::write(&settings_path, "{ not json").unwrap();
+    let mut harness = harness_from(AppOptions {
+        settings_path,
+        state_base: dir.path().join("state"),
+        vault: None,
+    });
+    harness.run();
+    harness.get_by_label_contains("could not be read");
+    harness.get_by_label_contains("line 1 column");
+}
+
+#[test]
+fn should_clear_last_vault_when_the_forgotten_vault_was_the_last_one() {
+    let scratch = tempfile::tempdir().unwrap();
+    let gone = scratch.path().join("gone-vault");
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = recent_options(&dir, vec![gone.clone()]);
+    let mut settings = Settings::load(&options.settings_path).0;
+    settings.last_vault = Some(gone);
+    settings.save(&options.settings_path).unwrap();
+    options.vault = None;
+    let mut harness = harness_from(options);
+    run_until(&mut harness, "failed reopen", |app| {
+        app.screen_name() == "welcome" && app.welcome_error().is_some()
+    });
+    harness.run();
+    harness
+        .get_by_label("Remove gone-vault from recent vaults")
+        .click();
+    harness.run();
+    let saved = Settings::load(&dir.path().join("app.json")).0;
+    assert_eq!(saved.last_vault, None);
+}

@@ -87,6 +87,8 @@ pub struct NeurospaceApp {
     state_base: PathBuf,
     screen: Screen,
     welcome: WelcomeForm,
+    /// `app.json` could not be read at start: it stays as it is until the user changes a setting.
+    settings_unusable: bool,
     logo: Logo,
     notices: NoticeBoard,
     view: VaultView,
@@ -137,6 +139,7 @@ impl NeurospaceApp {
             state_base: options.state_base,
             screen: Screen::Welcome,
             welcome: WelcomeForm::default(),
+            settings_unusable: notice.is_some(),
             logo: Logo::default(),
             notices: NoticeBoard::default(),
             view: VaultView::default(),
@@ -289,7 +292,9 @@ impl NeurospaceApp {
         }
     }
 
+    /// Writes `app.json` after a change the user made.
     fn save_settings(&mut self) {
+        self.settings_unusable = false;
         if let Err(error) = self.settings.save(&self.settings_path) {
             log::record(&format!("could not save settings: {error}"));
             let notice = Notice::error(format!("Could not save settings: {error}"));
@@ -342,6 +347,7 @@ impl NeurospaceApp {
             reloader: self.keep_reloader(reloader),
             ..VaultView::default()
         };
+        log::record(&format!("vault opened: {}", path.display()));
         self.settings.last_vault = Some(path.clone());
         self.settings.remember_vault(path);
         self.save_settings();
@@ -559,7 +565,10 @@ impl NeurospaceApp {
     /// in a conflict note), then the settings. Err says why the note could not be kept.
     fn flush(&mut self) -> Result<(), String> {
         let note = self.save_for_close();
-        self.save_settings();
+        // An unreadable app.json is not replaced by defaults the user never chose.
+        if !self.settings_unusable {
+            self.save_settings();
+        }
         note
     }
 
@@ -738,8 +747,11 @@ fn load_settings(path: &Path) -> (Settings, Option<String>) {
     log::record(&format!(
         "app.json is not usable, starting afresh: {reason}"
     ));
-    let notice = "Your saved settings could not be read; defaults are in use.";
-    (settings, Some(notice.to_owned()))
+    let notice = format!(
+        "Your saved settings could not be read ({reason}); defaults are in use. \
+         The file is left as it is until you change a setting."
+    );
+    (settings, Some(notice))
 }
 
 impl eframe::App for NeurospaceApp {
