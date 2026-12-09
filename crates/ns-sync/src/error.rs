@@ -23,6 +23,20 @@ pub enum SyncError {
     /// A short invite code does not parse. The message never repeats what was typed.
     #[error("invalid invite code: {0}")]
     InvalidCode(String),
+    /// The peer proved it does not know the invite code (or the other side gave up on a wrong one).
+    #[error("the invite code is wrong")]
+    InviteWrongCode,
+    /// Nobody answered to this invite code within the dial window.
+    #[error(
+        "no invite found for this code; if the other device is on another network, both must use Internet mode"
+    )]
+    InviteNotFound,
+    /// The invite is past its lifetime.
+    #[error("the invite expired")]
+    InviteExpired,
+    /// The invite exchange failed; the message never carries a ticket, code or key.
+    #[error("invite failed: {0}")]
+    Invite(String),
     /// The engine lock of this vault is held by another process.
     #[error("another sync engine is already running for this vault")]
     AlreadyRunning,
