@@ -7,7 +7,16 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script = Join-Path $repo 'scripts\install.ps1'
 $sys32 = Join-Path $env:SystemRoot 'System32'
+# $env:TEMP can be an 8.3 short path (RUNNER~1); Windows APIs such as .lnk read-back return the long form.
+Add-Type -Namespace Ns -Name Win -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern uint GetLongPathName(string s, System.Text.StringBuilder b, uint n);'
+function Get-LongPath([string]$p) {
+    $b = New-Object System.Text.StringBuilder 1024
+    if ([Ns.Win]::GetLongPathName($p, $b, 1024) -eq 0) { return $p }
+    return $b.ToString()
+}
 $root = Join-Path $env:TEMP ('ns test root ' + [guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force -Path $root)
+$root = Get-LongPath $root
 $dir = Join-Path $root 'Local\Programs\Neurospace'
 $state = Join-Path $root 'Local\neurospace'
 $lnk = Join-Path $root 'Roaming\Microsoft\Windows\Start Menu\Programs\Neurospace.lnk'
@@ -15,8 +24,8 @@ $pathFile = Join-Path $root 'user-path.txt'
 $keyPath = 'HKCU:\Software\NeurospaceTest\Uninstall\Neurospace'
 $msgBusy = 'Close Neurospace and run the command again'
 
-function Assert([bool]$cond, [string]$msg) {
-    if (-not $cond) { throw "FAIL: $msg" }
+function Assert([bool]$cond, [string]$msg, [string]$detail = '') {
+    if (-not $cond) { throw "FAIL: $msg $detail" }
     Write-Host "ok - $msg"
 }
 
@@ -47,7 +56,7 @@ function Get-Hash([string]$f) { return (Get-FileHash -Algorithm SHA256 -LiteralP
 function Use-Release([string]$d) { $env:NEUROSPACE_BASE_URL = $d }
 function Get-PathCount { return @(([IO.File]::ReadAllText($pathFile) -split ';') | Where-Object { $_.TrimEnd('\') -eq $dir }).Count }
 function Test-OneOfEach {
-    Assert ((Get-PathCount) -eq 1) 'exactly one PATH entry'
+    Assert ((Get-PathCount) -eq 1) "exactly one PATH entry" ("path file: " + [IO.File]::ReadAllText($pathFile))
     Assert (@(Get-ChildItem (Split-Path $lnk) -Filter 'Neurospace*.lnk').Count -eq 1) 'exactly one shortcut'
     Assert (@(Get-ChildItem (Split-Path $keyPath) ).Count -eq 1) 'exactly one uninstall key'
     Assert (-not (Test-Path "$dir.old") -and -not (Test-Path "$dir.new")) 'no .old/.new leftovers'
@@ -76,10 +85,13 @@ try {
     Assert ((Get-Hash "$dir\neurospace.exe") -eq (Get-Hash $stubA)) 'neurospace.exe replaced'
     Assert (Test-Path "$dir\uninstall.ps1") 'uninstall.ps1 copied'
     Assert (-not (Test-Path "$dir\stray.txt")) 'old folder replaced wholesale'
-    Assert ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq "$dir\neurospace.exe") 'shortcut points at neurospace.exe'
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+    Assert ((Get-LongPath $target) -eq "$dir\neurospace.exe") 'shortcut points at neurospace.exe' "expected [$dir\neurospace.exe] actual [$target]"
     $k = Get-ItemProperty $keyPath
-    Assert ($k.DisplayVersion -eq '1.0.0' -and $k.InstallLocation -eq $dir -and $k.NoModify -eq 1 -and $k.NoRepair -eq 1) 'uninstall key values'
-    Assert ($k.UninstallString -eq "powershell -NoProfile -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`"") 'UninstallString'
+    Assert ($k.DisplayVersion -eq '1.0.0' -and $k.NoModify -eq 1 -and $k.NoRepair -eq 1) 'uninstall key values' "version [$($k.DisplayVersion)]"
+    Assert ((Get-LongPath $k.InstallLocation) -eq $dir -and (Get-LongPath $k.DisplayIcon) -eq "$dir\neurospace.exe") 'InstallLocation and DisplayIcon' "[$($k.InstallLocation)] [$($k.DisplayIcon)] expected [$dir]"
+    $wantUs = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`""
+    Assert ($k.UninstallString -eq $wantUs) 'UninstallString' "expected [$wantUs] actual [$($k.UninstallString)]"
     Test-OneOfEach
 
     # Reinstall a newer version: still one of each.
