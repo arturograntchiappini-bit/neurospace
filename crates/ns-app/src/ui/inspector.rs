@@ -2,7 +2,7 @@
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Galley, IdSalt, Response,
+    Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Galley, Id, IdSalt, Response,
     RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, vec2,
 };
 use std::sync::Arc;
@@ -114,17 +114,49 @@ fn backlinks(ui: &mut Ui, p: &Palette, backlinks: &[Backlink]) -> Option<NoteAct
     // Cards have one fixed height, so only those in view are built: the rest is empty space.
     let top = ui.cursor().min.y;
     let view = ui.clip_rect();
-    let first = (((view.min.y - top) / step).floor().max(0.0) as usize).min(backlinks.len());
-    let last = (((view.max.y - top) / step).ceil().max(0.0) as usize).min(backlinks.len());
-    ui.add_space(first as f32 * step);
+    let first = ((view.min.y - top) / step).floor().max(0.0) as usize;
+    let last = ((view.max.y - top) / step).ceil().max(0.0) as usize;
+    let focused = focused_card(ui);
     let mut action = None;
-    for (i, backlink) in backlinks.iter().enumerate().take(last).skip(first) {
+    let mut next = 0;
+    for i in built_cards(backlinks.len(), (first, last), focused) {
+        ui.add_space((i - next) as f32 * step);
+        let Some(backlink) = backlinks.get(i) else {
+            break;
+        };
         if card(ui, p, (i, backlink), height) {
             action = Some(NoteAction::Open(backlink.from.clone()));
         }
+        next = i + 1;
     }
-    ui.add_space((backlinks.len() - last) as f32 * step);
+    ui.add_space((backlinks.len() - next) as f32 * step);
     action
+}
+
+/// The cards to build out of `len`: those in the visible range `first..last` and one more on
+/// each side (so Tab can enter a neighbour and egui scrolls it into view), plus the focused card
+/// and its neighbours (egui drops focus from ids not built in a pass). In ascending order.
+fn built_cards(len: usize, (first, last): (usize, usize), focused: Option<usize>) -> Vec<usize> {
+    let mut wanted: Vec<usize> =
+        (first.saturating_sub(1)..last.saturating_add(1).min(len)).collect();
+    if let Some(at) = focused {
+        wanted.extend((at.saturating_sub(1)..=at + 1).filter(|&i| i < len));
+    }
+    wanted.sort_unstable();
+    wanted.dedup();
+    wanted
+}
+
+fn card_id(ui: &Ui, index: usize) -> Id {
+    ui.make_persistent_id(("card", index))
+}
+
+/// The index of the card that holds the keyboard focus, remembered from the last pass.
+fn focused_card(ui: &Ui) -> Option<usize> {
+    let remembered =
+        ui.data(|data| data.get_temp::<usize>(ui.make_persistent_id("focused_card")))?;
+    let focus = ui.memory(|memory| memory.focused());
+    (focus == Some(card_id(ui, remembered))).then_some(remembered)
 }
 
 /// Height of every backlink card: a name row, an excerpt row and the padding.
@@ -148,7 +180,10 @@ fn card(ui: &mut Ui, p: &Palette, (index, backlink): (usize, &Backlink), height:
     let small = FontId::proportional(TypeScale::SMALL);
     let body = line(ui, excerpt, (small, p.text_secondary), inner);
     let (_, rect) = ui.allocate_space(vec2(width, height));
-    let response = ui.interact(rect, ui.make_persistent_id(("card", index)), Sense::click());
+    let response = ui.interact(rect, card_id(ui, index), Sense::click());
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(ui.make_persistent_id("focused_card"), index));
+    }
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {excerpt}")));
     paint_card(ui, p, &response, [title, body]);
     response.on_hover_text(name).clicked()
@@ -156,23 +191,10 @@ fn card(ui: &mut Ui, p: &Palette, (index, backlink): (usize, &Backlink), height:
 
 /// The card's hover fill, focus ring and its two lines.
 fn paint_card(ui: &Ui, p: &Palette, response: &Response, lines: [Arc<Galley>; 2]) {
-    let rect = response.rect;
-    let fill = if response.hovered() || response.has_focus() {
-        p.hover.to_color32()
-    } else {
-        Color32::TRANSPARENT
-    };
-    let radius = CornerRadius::same(theme::TREE_ROW_RADIUS);
-    ui.painter().rect_filled(rect, radius, fill);
-    if response.has_focus() {
-        let ring = ui.visuals().selection.stroke;
-        let stroke = Stroke::new(ring.width, ring.color);
-        ui.painter()
-            .rect_stroke(rect, radius, stroke, StrokeKind::Inside);
-    }
-    let [title, body] = lines;
     let ink = response.hovered() || response.has_focus();
-    let origin = rect.min + vec2(theme::CARD_PAD, theme::CARD_PAD);
+    paint_frame(ui, p, response);
+    let [title, body] = lines;
+    let origin = response.rect.min + vec2(theme::CARD_PAD, theme::CARD_PAD);
     let below = origin + vec2(0.0, title.size().y);
     // On the hover fill both lines take the primary colour: it keeps AA over every glass.
     let paint = |at, galley: Arc<Galley>| {
@@ -186,6 +208,22 @@ fn paint_card(ui: &Ui, p: &Palette, response: &Response, lines: [Arc<Galley>; 2]
     };
     paint(origin, title);
     paint(below, body);
+}
+
+fn paint_frame(ui: &Ui, p: &Palette, response: &Response) {
+    let fill = if response.hovered() || response.has_focus() {
+        p.hover.to_color32()
+    } else {
+        Color32::TRANSPARENT
+    };
+    let radius = CornerRadius::same(theme::TREE_ROW_RADIUS);
+    ui.painter().rect_filled(response.rect, radius, fill);
+    if response.has_focus() {
+        let ring = ui.visuals().selection.stroke;
+        let stroke = Stroke::new(ring.width, ring.color);
+        ui.painter()
+            .rect_stroke(response.rect, radius, stroke, StrokeKind::Inside);
+    }
 }
 
 /// `text` laid out on one row of `width`, ending in «…» when it does not fit.
@@ -245,4 +283,25 @@ fn tags(ui: &mut Ui, p: &Palette, tags: &[String]) {
             theme::chip_frame(p).show(ui, |ui| ui.label(format!("#{tag}")));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::built_cards;
+
+    #[test]
+    fn should_build_the_visible_range_with_one_card_on_each_side() {
+        assert_eq!(
+            built_cards(100, (10, 14), None),
+            (9..15).collect::<Vec<_>>()
+        );
+        assert_eq!(built_cards(5, (0, 50), None), (0..5).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn should_always_build_the_focused_card_and_its_neighbours() {
+        let built = built_cards(100, (10, 14), Some(60));
+        assert_eq!(built, [9, 10, 11, 12, 13, 14, 59, 60, 61]);
+        assert_eq!(built_cards(3, (0, 1), Some(2)), [0, 1, 2]);
+    }
 }

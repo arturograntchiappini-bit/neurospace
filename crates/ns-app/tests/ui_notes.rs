@@ -1028,3 +1028,126 @@ fn elided_texts(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> usize {
         .map(|c| walk(&c.shape, row))
         .sum()
 }
+
+/// A vault of `count` notes that each link to `a`, with `a` open.
+fn many_backlinks(count: usize) -> (Harness<'static, NeurospaceApp>, (TempDir, TempDir)) {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    for i in 0..count {
+        fs::write(vault.join(format!("n{i:04}.md")), "links to [[a]]").unwrap();
+    }
+    let (mut harness, dir) = harness(Some(&vault));
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    click_label(&mut harness, "a");
+    (harness, (scratch, dir))
+}
+
+fn focused_card(harness: &Harness<'static, NeurospaceApp>) -> Option<String> {
+    harness
+        .get_all_by_label_contains("links to a")
+        .find(|node| node.is_focused())
+        .map(|node| node.accesskit_node().label().unwrap_or_default())
+}
+
+#[test]
+fn should_tab_from_the_last_visible_card_to_the_next_card() {
+    let (mut harness, _dirs) = many_backlinks(200);
+    harness
+        .get_all_by_label_contains("links to a")
+        .next()
+        .unwrap()
+        .focus();
+    harness.run();
+    let visible = harness.get_all_by_label_contains("links to a").count();
+    for _ in 0..visible + 3 {
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    assert!(
+        !harness.get_by_label_contains("Outgoing links").is_focused(),
+        "Tab skipped the unbuilt cards"
+    );
+    let label = focused_card(&harness).expect("a card keeps the focus");
+    assert!(
+        label.starts_with(&format!("n{:04}", visible + 3)),
+        "{label}"
+    );
+}
+
+#[test]
+fn should_keep_the_focus_of_a_card_scrolled_out_of_view_and_back() {
+    let (mut harness, _dirs) = many_backlinks(200);
+    harness
+        .get_all_by_label_contains("links to a")
+        .next()
+        .unwrap()
+        .focus();
+    harness.run();
+    let first = focused_card(&harness).unwrap();
+    harness.hover_at(harness.get_by_label("Backlinks 201").rect().center());
+    for _ in 0..30 {
+        wheel(&harness, -200.0);
+        harness.step();
+    }
+    let above = harness.get_by_label_contains(&first).rect();
+    assert!(above.max.y < 50.0, "still in view: {above:?}");
+    for _ in 0..30 {
+        wheel(&harness, 200.0);
+        harness.step();
+    }
+    assert_eq!(focused_card(&harness).as_deref(), Some(first.as_str()));
+}
+
+#[test]
+fn should_reach_the_last_card_by_scrolling_to_the_end() {
+    let (mut harness, _dirs) = many_backlinks(200);
+    harness.hover_at(harness.get_by_label("Backlinks 201").rect().center());
+    for _ in 0..200 {
+        wheel(&harness, -400.0);
+        harness.step();
+    }
+    harness.get_by_label_contains("n0199 links to a");
+}
+
+#[test]
+fn should_paint_a_hovered_card_in_the_primary_colour_only() {
+    let (mut harness, _dirs) = many_backlinks(1);
+    let card = harness.get_by_label_contains("links to a");
+    let rect = card.rect();
+    assert_eq!(override_colours(&harness, rect), 0, "idle card");
+    card.hover();
+    harness.run();
+    assert_eq!(override_colours(&harness, rect), 2, "hovered card");
+}
+
+/// How many texts inside `row` are painted with an override colour.
+fn override_colours(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> usize {
+    fn walk(shape: &Shape, row: Rect) -> usize {
+        match shape {
+            Shape::Text(run) => {
+                usize::from(run.override_text_color.is_some() && row.contains(run.pos))
+            }
+            Shape::Vec(shapes) => shapes.iter().map(|inner| walk(inner, row)).sum(),
+            _ => 0,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .map(|c| walk(&c.shape, row))
+        .sum()
+}
+
+fn wheel(harness: &Harness<'static, NeurospaceApp>, dy: f32) {
+    harness.event(eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        modifiers: Modifiers::NONE,
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Wheel,
+    });
+}
