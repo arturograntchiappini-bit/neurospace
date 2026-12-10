@@ -241,7 +241,7 @@ fn segment_button<'a>(
     ))
 }
 
-fn dot_color(p: &Palette, tone: PillTone) -> Option<Color32> {
+pub(crate) fn dot_color(p: &Palette, tone: PillTone) -> Option<Color32> {
     let color = match tone {
         PillTone::Success => p.success,
         PillTone::Warning => p.warning,

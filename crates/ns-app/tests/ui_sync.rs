@@ -3,13 +3,14 @@
 #[allow(dead_code)] // this file uses only part of the shared helpers
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Context, Key, Role};
+use eframe::egui::{Context, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use ns_app::app::{AppOptions, NeurospaceApp};
@@ -35,6 +36,9 @@ struct FakeControl {
     invite_state: Arc<Mutex<InviteState>>,
     cancels: Arc<AtomicUsize>,
     tickets: Arc<AtomicUsize>,
+    leaves: Arc<AtomicUsize>,
+    /// The nicknames on "disk".
+    names: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl FakeControl {
@@ -49,6 +53,8 @@ impl FakeControl {
             invite_state: Arc::new(Mutex::new(InviteState::Waiting)),
             cancels: Arc::new(AtomicUsize::new(0)),
             tickets: Arc::new(AtomicUsize::new(0)),
+            leaves: Arc::new(AtomicUsize::new(0)),
+            names: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 }
@@ -88,6 +94,7 @@ impl SyncControl for FakeControl {
     }
 
     fn leave(&mut self) -> Result<(), String> {
+        self.leaves.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -106,6 +113,15 @@ impl SyncControl for FakeControl {
 
     fn mode(&self) -> NetMode {
         self.mode
+    }
+
+    fn names(&mut self) -> Result<BTreeMap<String, String>, String> {
+        Ok(self.names.lock().unwrap().clone())
+    }
+
+    fn save_names(&mut self, names: &BTreeMap<String, String>) -> Result<(), String> {
+        *self.names.lock().unwrap() = names.clone();
+        Ok(())
     }
 }
 
@@ -192,14 +208,236 @@ fn open_window(harness: &mut Harness<'static, NeurospaceApp>) {
     harness.run();
 }
 
+fn open_details(harness: &mut Harness<'static, NeurospaceApp>) {
+    harness.get_by_label("Details").click_accesskit();
+    harness.step();
+    harness.step();
+}
+
+fn synced_control() -> FakeControl {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    control.status = Some(status());
+    control
+}
+
+fn open_synced_window(control: FakeControl) -> (Harness<'static, NeurospaceApp>, TempDir) {
+    let (mut harness, dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync: Synced");
+    open_window(&mut harness);
+    wait_for_label(&mut harness, "Devices");
+    (harness, dir)
+}
+
+fn top(harness: &Harness<'static, NeurospaceApp>, label: &str) -> f32 {
+    harness.get_by_label(label).rect().top()
+}
+
+#[test]
+fn should_lay_the_sync_window_out_in_the_guiding_order() {
+    let (harness, _dir) = open_synced_window(synced_control());
+    let order = [
+        "Synced",
+        "Invite a device",
+        "Devices",
+        "Details",
+        "Turn sync off",
+    ];
+    let tops: Vec<f32> = order.iter().map(|label| top(&harness, label)).collect();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+    assert!(harness.get_by_label("Join").rect().top() - tops[1] < 1.0);
+}
+
+#[test]
+fn should_name_devices_by_default_and_keep_ids_inside_details() {
+    let (mut harness, _dir) = open_synced_window(synced_control());
+    harness.get_by_label("Device aaaaaa");
+    harness.get_by_label("Device bbbbbb");
+    harness.get_by_label("Device dddddd");
+    assert!(harness.query_by_label_contains(&"a".repeat(12)).is_none());
+    assert!(harness.query_by_label_contains(&"d".repeat(12)).is_none());
+    open_details(&mut harness);
+    harness.get_by_label_contains(&"a".repeat(64));
+    harness.get_by_label_contains(&"d".repeat(64));
+}
+
+fn rename_to(harness: &mut Harness<'static, NeurospaceApp>, old: &str, text: &str) {
+    harness
+        .get_by_label(&format!("Rename {old}"))
+        .click_accesskit();
+    harness.run();
+    if !text.is_empty() {
+        harness.get_by_label("Device name").type_text(text);
+    }
+    harness.run();
+}
+
+#[test]
+fn should_save_a_local_name_with_enter() {
+    let control = synced_control();
+    let saved = control.names.clone();
+    let (mut harness, _dir) = open_synced_window(control);
+    rename_to(&mut harness, "Device aaaaaa", "Work laptop");
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.get_by_label("Work laptop");
+    assert!(harness.query_by_label("Device aaaaaa").is_none());
+    let deadline = Instant::now() + DEADLINE;
+    while saved
+        .lock()
+        .unwrap()
+        .get(&"a".repeat(64))
+        .map(String::as_str)
+        != Some("Work laptop")
+    {
+        assert!(Instant::now() < deadline, "name was never saved");
+        harness.step();
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn should_cancel_a_rename_with_escape_and_keep_the_window_open() {
+    let control = synced_control();
+    let saved = control.names.clone();
+    let (mut harness, _dir) = open_synced_window(control);
+    rename_to(&mut harness, "Device aaaaaa", "Nope");
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_label("Device aaaaaa");
+    harness.get_by_label("Devices");
+    assert!(saved.lock().unwrap().is_empty());
+}
+
+#[test]
+fn should_show_a_saved_name_and_drop_an_empty_one() {
+    let control = synced_control();
+    control
+        .names
+        .lock()
+        .unwrap()
+        .insert("b".repeat(64), "Phone".to_owned());
+    let (mut harness, _dir) = open_synced_window(control);
+    wait_for_label(&mut harness, "Phone");
+    rename_to(&mut harness, "Phone", "");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.key_press(Key::Backspace);
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.get_by_label("Device bbbbbb");
+}
+
+#[test]
+fn should_ask_before_turning_sync_off() {
+    let control = synced_control();
+    let leaves = control.leaves.clone();
+    let (mut harness, _dir) = open_synced_window(control);
+    harness.get_by_label("Turn sync off").click_accesskit();
+    harness.run();
+    harness.get_by_label("Keep sync on").click_accesskit();
+    harness.run();
+    assert_eq!(leaves.load(Ordering::SeqCst), 0);
+    harness.get_by_label("Turn sync off").click_accesskit();
+    harness.run();
+    harness.get_by_label("Turn off").click_accesskit();
+    let deadline = Instant::now() + DEADLINE;
+    while leaves.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "never left");
+        harness.step();
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn should_not_overlap_or_clip_the_sync_window_at_both_zoom_levels() {
+    for zoom in [0.75, 2.0] {
+        let (mut harness, _dir) = open_synced_window(synced_control());
+        harness.ctx.set_zoom_factor(zoom);
+        harness.run();
+        open_details(&mut harness);
+        let screen = harness.ctx.content_rect();
+        let rects: Vec<(String, eframe::egui::Rect)> = harness
+            .query_all_by_role(Role::Button)
+            .filter(|node| node.rect().center().y > 60.0)
+            .map(|node| {
+                (
+                    node.accesskit_node().label().unwrap_or_default(),
+                    node.rect(),
+                )
+            })
+            .collect();
+        assert!(rects.len() >= 5, "{rects:?}");
+        for (name, rect) in &rects {
+            // Rows scroll vertically; only the width must fit.
+            let fits = rect.left() >= screen.left() && rect.right() <= screen.right();
+            assert!(fits, "{name} {rect:?} outside {screen:?} at {zoom}");
+        }
+        for (i, (a, ra)) in rects.iter().enumerate() {
+            for (b, rb) in &rects[i + 1..] {
+                let overlap = ra.intersect(*rb);
+                let clear = overlap.width() <= 0.5 || overlap.height() <= 0.5;
+                assert!(clear, "{a} overlaps {b} at {zoom}");
+            }
+        }
+    }
+}
+
+/// The name of the focused button or disclosure header.
+fn focused_name(harness: &Harness<'static, NeurospaceApp>) -> Option<String> {
+    let button = harness
+        .query_all_by_role(Role::Button)
+        .find(|node| node.is_focused());
+    if let Some(node) = button {
+        return node.accesskit_node().label();
+    }
+    let header = harness.query_all_by_label("Details");
+    header
+        .into_iter()
+        .any(|node| node.is_focused())
+        .then(|| "Details".to_owned())
+}
+
+#[test]
+fn should_tab_through_the_sync_window_in_layout_order() {
+    let (mut harness, _dir) = open_synced_window(synced_control());
+    harness.get_by_label("Invite a device").focus();
+    harness.run();
+    let mut order = Vec::new();
+    for _ in 0..16 {
+        order.extend(focused_name(&harness));
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    let at = |name: &str| {
+        order
+            .iter()
+            .position(|found| found == name)
+            .unwrap_or_else(|| panic!("{name} not reached: {order:?}"))
+    };
+    let path = [
+        "Invite a device",
+        "Join",
+        "Rename Device dddddd",
+        "Rename Device aaaaaa",
+        "Rename Device bbbbbb",
+        "Details",
+        "Turn sync off",
+    ];
+    let spots: Vec<usize> = path.iter().map(|name| at(name)).collect();
+    assert!(spots.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
 #[test]
 fn should_open_sync_window_and_show_sync_off() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
     harness.get_by_label("Sync is off");
-    harness.get_by_label("Create invite code");
+    harness.get_by_label("Invite a device");
+    harness.get_by_label("Join").click_accesskit();
+    harness.run();
     harness.get_by_label("Paste an invite code or ticket");
+    open_details(&mut harness);
     harness.get_by_label("Internet");
     harness.get_by_label("LAN only");
     assert!(harness.query_by_label("Turn sync off").is_none());
@@ -210,11 +448,11 @@ fn should_close_sync_window_with_escape() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite code");
+    harness.get_by_label("Invite a device");
     harness.key_press(Key::Escape);
     harness.step();
     harness.step();
-    assert!(harness.query_by_label("Create invite code").is_none());
+    assert!(harness.query_by_label("Invite a device").is_none());
 }
 
 #[test]
@@ -222,9 +460,11 @@ fn should_show_ticket_after_create_invite() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite code").click();
+    harness.get_by_label("Invite a device").click();
     wait_for_label(&mut harness, "Copy code");
-    harness.get_by_label("Show QR and full ticket").click();
+    harness
+        .get_by_label("Show QR and full ticket")
+        .click_accesskit();
     wait_for_label(&mut harness, "Copy ticket");
     let field = harness.get_by_label("Invite ticket");
     assert_eq!(field.accesskit_node().value().as_deref(), Some(TICKET));
@@ -246,17 +486,18 @@ fn should_disable_buttons_while_busy() {
     let (mut harness, _dir) = open_with(control);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite code").click();
+    harness.get_by_label("Invite a device").click();
     wait_for_label(&mut harness, "Creating invite…");
     let disabled = |harness: &Harness<'static, NeurospaceApp>, label: &str| {
         let node = harness.get_by_label(label);
         node.accesskit_node().is_disabled()
     };
-    assert!(disabled(&harness, "Create invite code"));
+    assert!(disabled(&harness, "Invite a device"));
+    open_details(&mut harness);
     assert!(disabled(&harness, "LAN only"));
     wait_for_label(&mut harness, "Copy code");
     harness.step();
-    assert!(!disabled(&harness, "Create invite code"));
+    assert!(!disabled(&harness, "Invite a device"));
     assert!(harness.query_by_label("Creating invite…").is_none());
 }
 
@@ -269,13 +510,15 @@ fn should_show_read_only_status_when_handled_elsewhere() {
     let (mut harness, _dir) = open_with(control);
     wait_for_label(&mut harness, "Sync: Synced");
     open_window(&mut harness);
-    wait_for_label(&mut harness, "Relay: https://relay.example");
+    wait_for_label(&mut harness, "Details");
+    open_details(&mut harness);
+    harness.get_by_label("Relay: https://relay.example");
     harness.get_by_label("Sync is handled by another process (for example `ns sync run`).");
     harness.get_by_label("online");
     harness.get_by_label("offline");
     harness.get_by_label("Broken.md: blocked (not valid UTF-8)");
     for hidden in [
-        "Create invite code",
+        "Invite a device",
         "Paste an invite code or ticket",
         "Join",
         "Turn sync off",
@@ -300,7 +543,9 @@ fn should_offer_turn_sync_off_when_the_engine_failed_to_start() {
     // kittest's pointer click lands ~13 px off this button once the QR header is in the window
     // (the accesskit rect and the drawn rect disagree); the accesskit action is exact.
     harness.get_by_label("Turn sync off").click_accesskit();
-    wait_for_label(&mut harness, "Sync off");
+    harness.run();
+    harness.get_by_label("Turn off").click_accesskit();
+    wait_for_label(&mut harness, "Sync is off");
 }
 
 #[test]
@@ -385,7 +630,7 @@ fn should_not_animate_a_spinner_when_reduce_motion_is_on() {
     let (mut harness, _dir) = open_with_settings(control, settings);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite code").click();
+    harness.get_by_label("Invite a device").click();
     wait_for_label(&mut harness, "Creating invite…");
     // `run` fails when the page keeps asking for frames, as a spinning spinner does.
     harness.run();
@@ -396,7 +641,7 @@ fn open_invite(control: FakeControl) -> (Harness<'static, NeurospaceApp>, TempDi
     let (mut harness, dir) = open_with(control);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite code").click();
+    harness.get_by_label("Invite a device").click();
     wait_for_label(&mut harness, "Copy code");
     (harness, dir)
 }
@@ -478,13 +723,17 @@ fn should_not_ask_for_a_ticket_again_after_turning_sync_off_with_the_qr_section_
     let (mut harness, _dir) = open_with(control);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Show QR and full ticket").click();
+    harness
+        .get_by_label("Show QR and full ticket")
+        .click_accesskit();
     wait_for_label(&mut harness, "Copy ticket");
     // With the QR section open the window scrolls: bring the button into view, as a user would.
     harness.get_by_label("Turn sync off").scroll_to_me();
     harness.step();
     harness.step();
     harness.get_by_label("Turn sync off").click_accesskit();
+    harness.run();
+    harness.get_by_label("Turn off").click_accesskit();
     wait_for_label(&mut harness, "Sync is off");
     for _ in 0..40 {
         harness.step();

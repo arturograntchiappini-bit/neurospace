@@ -3,6 +3,7 @@
 //! Every method may block (starting the network, asking the engine, stopping it), so it is only
 //! called from the `SyncWorker` thread, which is a plain thread, never a tokio one.
 
+use std::collections::BTreeMap;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -264,6 +265,14 @@ impl SyncControl for EngineControl {
         self.state
             .config()
             .map_or(NetMode::Internet, |config| config.mode)
+    }
+
+    fn names(&mut self) -> std::result::Result<BTreeMap<String, String>, String> {
+        self.state.names().map_err(text)
+    }
+
+    fn save_names(&mut self, names: &BTreeMap<String, String>) -> std::result::Result<(), String> {
+        self.state.save_names(names).map_err(text)
     }
 }
 

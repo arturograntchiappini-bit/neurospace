@@ -292,7 +292,7 @@ fn should_open_sync_window() {
     f.harness.get_by_label("Sync off").click();
     f.harness.run();
     f.harness.get_by_label("Sync is off");
-    f.harness.get_by_label("Create invite code");
+    f.harness.get_by_label("Invite a device");
 }
 
 #[test]

@@ -4,13 +4,14 @@
 //! A ticket carries the group secret: it appears only in `SyncPanel::ticket` and in the
 //! messages that carry it, and every `Debug` impl below prints `<redacted>` in its place.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::mem;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ns_sync::{InviteInput, InviteState, NetMode, Status, parse_invite_input};
+use ns_sync::{InviteInput, InviteState, NetMode, Status, parse_invite_input, sanitize_name};
 
 use crate::log;
 use crate::state::panels::counted;
@@ -73,6 +74,14 @@ pub trait SyncControl: Send {
     fn stop(&mut self);
     /// The saved network mode.
     fn mode(&self) -> NetMode;
+    /// The local device nicknames by device id; none by default.
+    fn names(&mut self) -> Result<BTreeMap<String, String>, String> {
+        Ok(BTreeMap::new())
+    }
+    /// Saves the local device nicknames.
+    fn save_names(&mut self, _names: &BTreeMap<String, String>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Something the window asks the worker to do.
@@ -93,6 +102,10 @@ pub enum Request {
     SetMode(NetMode),
     /// Read the status again.
     RefreshStatus,
+    /// Read the local device nicknames.
+    LoadNames,
+    /// Save these local device nicknames.
+    SaveNames(BTreeMap<String, String>),
     /// Stop the engine and end the worker.
     Stop,
 }
@@ -108,6 +121,8 @@ impl fmt::Debug for Request {
             Request::Leave => out.write_str("Leave"),
             Request::SetMode(mode) => out.debug_tuple("SetMode").field(mode).finish(),
             Request::RefreshStatus => out.write_str("RefreshStatus"),
+            Request::LoadNames => out.write_str("LoadNames"),
+            Request::SaveNames(_) => out.write_str("SaveNames(<names>)"),
             Request::Stop => out.write_str("Stop"),
         }
     }
@@ -133,6 +148,8 @@ pub enum Reply {
     ModeSet(Result<StartOutcome, String>),
     /// What a refresh found out.
     Status(EngineStatus),
+    /// The device nicknames now on disk, or why they could not be read or saved.
+    Names(Result<BTreeMap<String, String>, String>),
     /// The worker ended.
     Stopped,
 }
@@ -153,6 +170,7 @@ impl fmt::Debug for Reply {
             Reply::Left(result) => out.debug_tuple("Left").field(result).finish(),
             Reply::ModeSet(result) => out.debug_tuple("ModeSet").field(result).finish(),
             Reply::Status(status) => out.debug_tuple("Status").field(status).finish(),
+            Reply::Names(result) => write!(out, "Names({})", result.is_ok()),
             Reply::Stopped => out.write_str("Stopped"),
         }
     }
@@ -270,6 +288,10 @@ fn answer(control: &mut dyn SyncControl, request: Request) -> Option<Reply> {
         Request::Leave => Reply::Left(control.leave()),
         Request::SetMode(mode) => Reply::ModeSet(control.set_mode(mode)),
         Request::RefreshStatus => Reply::Status(control.status()),
+        Request::LoadNames => Reply::Names(control.names()),
+        Request::SaveNames(names) => {
+            Reply::Names(control.save_names(&names).and_then(|()| control.names()))
+        }
         Request::Stop => return None,
     })
 }
@@ -348,6 +370,17 @@ impl fmt::Debug for InviteView {
     }
 }
 
+/// An inline rename in progress.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renaming {
+    /// The device being renamed.
+    pub id: String,
+    /// The text typed so far.
+    pub text: String,
+    /// The field still has to take the keyboard focus.
+    pub focus_pending: bool,
+}
+
 /// What the sync window shows and edits.
 pub struct SyncPanel {
     /// Where the engine stands.
@@ -369,6 +402,17 @@ pub struct SyncPanel {
     pub mode: NetMode,
     /// Why the last request failed.
     pub error: Option<String>,
+    /// Local device nicknames by device id (never sent to a peer).
+    pub names: BTreeMap<String, String>,
+    /// Said under the device list when the nicknames could not be read or saved.
+    pub names_note: Option<&'static str>,
+    /// The device being renamed and the text typed so far.
+    pub renaming: Option<Renaming>,
+    /// Whether the join form is open.
+    pub join_open: bool,
+    /// Whether «Turn sync off» is waiting for its confirmation.
+    pub confirm_off: bool,
+    names_requested: bool,
     pending_mode: Option<NetMode>,
     refreshing: bool,
     retry_start: bool,
@@ -387,6 +431,12 @@ impl Default for SyncPanel {
             status: None,
             mode: NetMode::Internet,
             error: None,
+            names: BTreeMap::new(),
+            names_note: None,
+            renaming: None,
+            join_open: false,
+            confirm_off: false,
+            names_requested: false,
             pending_mode: None,
             refreshing: false,
             retry_start: false,
@@ -411,6 +461,9 @@ impl fmt::Debug for SyncPanel {
     }
 }
 
+const DEFAULT_NAME_HEX: usize = 6;
+const NAMES_NOTE: &str = "Device names could not be read or saved; showing default names.";
+
 fn busy_text(request: &Request) -> Option<&'static str> {
     match request {
         Request::Invite | Request::InviteCode => Some("Creating invite…"),
@@ -420,7 +473,12 @@ fn busy_text(request: &Request) -> Option<&'static str> {
         Request::Join(_) => Some("Joining…"),
         Request::Leave => Some("Turning sync off…"),
         Request::SetMode(_) => Some("Switching mode…"),
-        Request::Start | Request::CancelInvite | Request::RefreshStatus | Request::Stop => None,
+        Request::Start
+        | Request::CancelInvite
+        | Request::RefreshStatus
+        | Request::LoadNames
+        | Request::SaveNames(_)
+        | Request::Stop => None,
     }
 }
 
@@ -453,15 +511,58 @@ impl SyncPanel {
                 panel.join_text.clear();
                 panel.state = SyncState::On;
             }),
-            Reply::Left(result) => self.finish(result, |panel, ()| {
-                panel.state = SyncState::Off;
-                panel.ticket = None;
-                panel.invite = None;
-                panel.ticket_open = false;
-                panel.status = None;
-            }),
+            Reply::Left(result) => self.finish(result, Self::left),
             Reply::ModeSet(result) => self.set_mode_done(result),
             Reply::Status(found) => self.status_found(found),
+            Reply::Names(result) => self.names_read(result),
+        }
+    }
+
+    fn left(&mut self, (): ()) {
+        self.state = SyncState::Off;
+        self.ticket = None;
+        self.invite = None;
+        self.ticket_open = false;
+        self.confirm_off = false;
+        self.join_open = false;
+        self.names.clear();
+        self.status = None;
+    }
+
+    fn names_read(&mut self, result: Result<BTreeMap<String, String>, String>) {
+        self.names_note = result.is_err().then_some(NAMES_NOTE);
+        // An unreadable file shows the default names; it is only replaced by a rename.
+        self.names = result.unwrap_or_default();
+    }
+
+    /// The name a device has until it gets a nickname: `Device <first 6 hex digits>`.
+    pub fn default_name(id: &str) -> String {
+        let short: String = id.chars().take(DEFAULT_NAME_HEX).collect();
+        format!("Device {short}")
+    }
+
+    /// The nickname of device `id`, or its default name.
+    pub fn display_name(&self, id: &str) -> String {
+        let nickname = self.names.get(id);
+        nickname.cloned().unwrap_or_else(|| Self::default_name(id))
+    }
+
+    /// The nicknames with `raw` as the new name of `id`: sanitised, and an empty name removes
+    /// the nickname so the default shows again. Also what the window shows from now on.
+    pub fn renamed(&mut self, id: &str, raw: &str) -> BTreeMap<String, String> {
+        let name = sanitize_name(raw);
+        if name.is_empty() {
+            self.names.remove(id);
+        } else {
+            self.names.insert(id.to_owned(), name);
+        }
+        self.names.clone()
+    }
+
+    /// Asks once per vault for the nicknames.
+    pub fn load_names_once(&mut self, worker: &SyncWorker) {
+        if !std::mem::replace(&mut self.names_requested, true) {
+            worker.send(Request::LoadNames);
         }
     }
 
@@ -1262,5 +1363,35 @@ mod tests {
             Some(Duration::from_secs(2))
         );
         assert!(panel.refreshing);
+    }
+
+    const PEER: &str = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+
+    #[test]
+    fn should_name_a_device_by_its_first_six_hex_digits_until_it_has_a_nickname() {
+        let mut panel = SyncPanel::default();
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
+        panel.names.insert(PEER.to_owned(), "Laptop".to_owned());
+        assert_eq!(panel.display_name(PEER), "Laptop");
+    }
+
+    #[test]
+    fn should_keep_default_names_and_say_so_when_the_names_cannot_be_read() {
+        let mut panel = SyncPanel::default();
+        panel.apply(Reply::Names(Err("corrupt".to_owned())));
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
+        assert!(panel.names_note.is_some());
+        panel.apply(Reply::Names(Ok(BTreeMap::new())));
+        assert!(panel.names_note.is_none());
+    }
+
+    #[test]
+    fn should_sanitise_a_rename_and_drop_an_empty_one() {
+        let mut panel = SyncPanel::default();
+        let saved = panel.renamed(PEER, "  Work\u{7} laptop ");
+        assert_eq!(saved.get(PEER).map(String::as_str), Some("Work laptop"));
+        assert_eq!(panel.display_name(PEER), "Work laptop");
+        assert!(panel.renamed(PEER, "   ").is_empty());
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
     }
 }

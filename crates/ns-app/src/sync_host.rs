@@ -198,6 +198,9 @@ impl SyncHost {
         if !self.window_open {
             return;
         }
+        if let Some(worker) = &self.worker {
+            self.panel.load_names_once(worker);
+        }
         let SyncWindowOutcome { request, close } =
             sync_window::show(ctx, p, &mut self.panel, reduce_motion);
         match (request, &self.worker) {
