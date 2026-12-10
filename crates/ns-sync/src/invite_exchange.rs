@@ -78,6 +78,7 @@ pub(crate) async fn host_exchange_with_idle<S: AsyncRead + AsyncWrite + Unpin>(
     let key = host_handshake(stream, code, idle_deadline)
         .await
         .map_err(spent_probe)?;
+    write_frame(stream, confirmation(&key, INVITER_LABEL).as_bytes()).await?;
     let wire = Wire {
         ticket: payload.ticket.to_string(),
         vault_name: payload.vault_name.clone(),
@@ -186,7 +187,6 @@ async fn host_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         let _ = stream.shutdown().await;
         return Err(SyncError::InviteWrongCode);
     }
-    write_frame(stream, confirmation(&key, INVITER_LABEL).as_bytes()).await?;
     Ok(key)
 }
 
@@ -419,6 +419,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_report_a_failed_confirmation_write_as_a_connection_error() {
+        let (mut host, mut raw) = duplex(8192);
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        let right_ref = &right;
+        let joiner = async move {
+            let key = raw_joiner_key(&mut raw, right_ref).await;
+            write_frame(&mut raw, confirmation(&key, JOINER_LABEL).as_bytes())
+                .await
+                .unwrap();
+            // Dropping the stream here makes the inviter's own confirmation write fail.
+        };
+        let (host_result, ()) = tokio::join!(host_exchange(&mut host, &right, &pl), joiner);
+        assert!(
+            matches!(host_result, Err(SyncError::Invite(ref m)) if m == "the connection failed"),
+            "{host_result:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn should_reject_an_oversized_frame() {
         let (mut host, mut raw) = duplex(8192);
         let (pl, right) = (payload(), code("4821-tiger-lamp"));
@@ -473,6 +492,7 @@ mod tests {
         let host_side = async {
             let key =
                 host_handshake(&mut host, &right, Instant::now() + INVITE_IDLE_TIMEOUT).await?;
+            write_frame(&mut host, confirmation(&key, INVITER_LABEL).as_bytes()).await?;
             send_payload(&mut host, &key, br#"{"ticket":"ns1/bad"}"#).await
         };
         let (host_result, got) = tokio::join!(host_side, redeem_exchange(&mut joiner, &right),);
@@ -489,6 +509,7 @@ mod tests {
         let host_side = async {
             let key =
                 host_handshake(&mut host, &right, Instant::now() + INVITE_IDLE_TIMEOUT).await?;
+            write_frame(&mut host, confirmation(&key, INVITER_LABEL).as_bytes()).await?;
             send_payload(&mut host, &key, long.to_string().as_bytes()).await
         };
         let (_, got) = tokio::join!(host_side, redeem_exchange(&mut joiner, &right));

@@ -491,7 +491,7 @@ All of these were taken on a development machine with other applications running
 - The folder dialog («Open a folder») was compiled but never opened.
 - Windows 10 (only Windows 11 was tried).
 - The MCP server with the real Claude Code and Claude Desktop clients: it was tested with hand-written JSON-RPC requests and with the `rmcp` test client.
-- The `internet` mode between two real different networks (the relay path), and mDNS between two real machines. The short-code join was tried only on one home network (see Verified). The invite exchange is tested inside one process (two endpoints) and in the headless UI tests, never between two real machines on different networks. Two-machine result (Fedora and Windows, `internet` mode): not yet recorded here.
+- The `internet` mode between two real different networks (the relay path), and mDNS between two real machines. The short-code join was tried only on one home network (see Verified). The invite exchange is tested inside one process (two endpoints) and in the headless UI tests, never between two real machines on different networks.
 - The `spake2` crate has not been independently audited (see [Invite codes and security](#invite-codes-and-security)).
 - The invite window, the QR code and the welcome-screen join were not used by a person on a real display; the QR code was not scanned.
 - Sync started from the GUI between two real machines: the GUI tests use a fake sync control and never start the engine or touch the network.

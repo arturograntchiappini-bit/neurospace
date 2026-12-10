@@ -93,7 +93,8 @@ pub struct NeurospaceApp {
     state_base: PathBuf,
     screen: Screen,
     welcome: WelcomeForm,
-    /// `app.json` could not be read at start: it stays as it is until the user changes a setting.
+    /// `app.json` could not be read at start: it is left alone until a vault is opened or a
+    /// setting changes, and either one rewrites it.
     settings_unusable: bool,
     logo: Logo,
     notices: NoticeBoard,
@@ -408,8 +409,8 @@ impl NeurospaceApp {
     }
 
     /// A vault made for a join leaves no empty folder behind and reports the failure on the join
-    /// card. There is no Retry: a code is already spent by then, and a pasted ticket is still in
-    /// the join field to try again. `pub` for tests.
+    /// card. There is no Retry: a code is already spent by then, and `JoinForm::poll_job` has
+    /// already cleared the pasted ticket from the join field. `pub` for tests.
     pub fn fail_opening(&mut self, path: PathBuf, reason: &str, joined: bool) {
         log::record(&format!(
             "could not open the vault {}: {reason}",
