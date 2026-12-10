@@ -34,6 +34,8 @@ pub const BAR_SEGMENT_GAP: f32 = 2.0;
 pub const BAR_SEGMENT_MARGIN: i8 = 2;
 /// Corner radius of the sync pill.
 pub const BAR_PILL_RADIUS: u8 = 14;
+/// Width of the outline of the selected view segment, in points.
+pub const BAR_OUTLINE: f32 = 1.0;
 /// Space between top bar controls when every one of them is an icon, in points.
 pub const BAR_TINY_SPACING: f32 = 4.0;
 /// Space between groups of items in a menu, in points.

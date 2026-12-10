@@ -516,6 +516,9 @@ fn should_fit_the_top_bar_with_a_long_vault_name_and_every_wide_pill() {
             busy.busy = true;
             c.status = Some(busy);
         });
+        assert_bar_fits_with_pill(width, "Sync: other app", |c| {
+            c.start = StartOutcome::HandledElsewhere;
+        });
         assert_bar_fits_with_pill(width, "Sync: No devices", |c| {
             let mut alone = status();
             alone.peers.clear();

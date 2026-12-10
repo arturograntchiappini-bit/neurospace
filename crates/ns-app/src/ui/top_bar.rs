@@ -139,17 +139,8 @@ fn vault_menu(ui: &mut Ui, p: &Palette, root: &Path, recent: &[PathBuf]) -> Opti
     for path in &others {
         let clash = others
             .iter()
-            .filter(|other| folder_name(other) == folder_name(path))
-            .count()
-            > 1;
-        let mut atoms = Atoms::new(folder_name(path));
-        if clash {
-            let parent = path.parent().map(|dir| dir.display().to_string());
-            let hint =
-                RichText::new(parent.unwrap_or_default()).color(p.text_secondary.to_color32());
-            atoms.push_right(hint);
-        }
-        let item = ui.add(Button::new(atoms));
+            .filter(|o| folder_name(o) == folder_name(path));
+        let item = ui.add(Button::new(vault_row(p, path, clash.count() > 1)));
         if item.on_hover_text(path.display().to_string()).clicked() {
             choice = Some(VaultChoice::Recent((*path).clone()));
         }
@@ -161,6 +152,17 @@ fn vault_menu(ui: &mut Ui, p: &Palette, root: &Path, recent: &[PathBuf]) -> Opti
         ui.close();
     }
     choice
+}
+
+/// The folder name, followed by its parent in secondary text when `clash`.
+fn vault_row<'a>(p: &Palette, path: &Path, clash: bool) -> Atoms<'a> {
+    let mut atoms = Atoms::new(folder_name(path));
+    if clash {
+        let parent = path.parent().map(|dir| dir.display().to_string());
+        let hint = RichText::new(parent.unwrap_or_default()).color(p.text_secondary.to_color32());
+        atoms.push_right(hint);
+    }
+    atoms
 }
 
 fn folder_name(path: &Path) -> String {
@@ -226,11 +228,17 @@ fn segment_button<'a>(
     if !selected {
         return button.frame_when_inactive(false);
     }
-    let outline = Stroke::new(1.0, p.text_secondary.to_color32());
-    button
-        .fill(p.accent_fill.to_color32())
-        .stroke(outline)
-        .frame(true)
+    let button = button.fill(p.accent_fill.to_color32()).frame(true);
+    // A stroke set here would replace the style's 2 pt focus ring, so a focused segment keeps
+    // the ring and goes without the outline.
+    let focused = ui.memory(|memory| memory.has_focus(ui.next_auto_id()));
+    if focused {
+        return button;
+    }
+    button.stroke(Stroke::new(
+        theme::BAR_OUTLINE,
+        p.text_secondary.to_color32(),
+    ))
 }
 
 fn dot_color(p: &Palette, tone: PillTone) -> Option<Color32> {

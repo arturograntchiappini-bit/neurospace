@@ -629,3 +629,40 @@ fn should_tell_vaults_with_the_same_folder_name_apart_by_their_parent() {
     harness.get_by_label_contains(&one.parent().unwrap().display().to_string());
     harness.get_by_label_contains(&two.parent().unwrap().display().to_string());
 }
+
+/// Whether a 2 pt rectangle outline was painted around `rect` in the last frame.
+fn focus_ring_around(harness: &Harness<'static, NeurospaceApp>, rect: egui::Rect) -> bool {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => {
+                shape.stroke.width == 2.0 && shape.rect.expand(3.0).contains_rect(rect)
+            }
+            _ => false,
+        })
+}
+
+#[test]
+fn should_draw_the_focus_ring_on_the_selected_view_segment() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("Edit").focus();
+    harness.run();
+    let edit = harness.get_by_label("Edit").rect();
+    assert!(
+        focus_ring_around(&harness, edit),
+        "no focus ring on the selected segment"
+    );
+}
+
+#[test]
+fn should_name_icon_only_view_segments_with_their_tooltip_below_900_points() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.set_size(vec2(800.0, 600.0));
+    harness.run();
+    harness.get_by_label("Preview").hover();
+    harness.run();
+    harness.get_by_label("Preview (Ctrl+E)");
+    assert!(is_selected(&harness.get_by_label("Edit")));
+}
