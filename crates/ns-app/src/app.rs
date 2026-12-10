@@ -809,7 +809,7 @@ fn load_settings(path: &Path) -> (Settings, Option<String>) {
     ));
     let notice = format!(
         "Your saved settings could not be read ({reason}); defaults are in use. \
-         The file is left as it is until you change a setting."
+         The file is rewritten with the defaults as soon as you open a vault or change a setting."
     );
     (settings, Some(notice))
 }

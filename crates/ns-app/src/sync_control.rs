@@ -10,7 +10,7 @@ use std::time::Instant;
 use ns_sync::{
     EngineHandle, InviteCode, InviteHost, InviteInput, InvitePayload, InviteState, NetConfig,
     NetMode, REDEEM_TIMEOUT, RedeemOptions, Result, StateDir, Status, SyncError, Ticket, control,
-    parse_invite_input, redeem, start_engine, unix_now,
+    parse_invite_input, redeem, start_engine, unix_now, vault_display_name,
 };
 
 use crate::log;
@@ -123,10 +123,9 @@ impl EngineControl {
         config: &NetConfig,
     ) -> std::result::Result<(String, Instant), String> {
         let ticket = self.with_engine(EngineHandle::invite)?;
-        let vault_name = self.vault_root.file_name().unwrap_or_default();
         let payload = InvitePayload {
             ticket: ticket.parse().map_err(text)?,
-            vault_name: vault_name.to_string_lossy().into_owned(),
+            vault_name: vault_display_name(&self.vault_root),
         };
         let (host, code) = InviteHost::start(payload, config).map_err(text)?;
         let expires = host.expires_at();

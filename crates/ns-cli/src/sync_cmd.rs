@@ -10,6 +10,7 @@ use ns_sync::{
     EngineEvent, EngineHandle, INVITE_LIFETIME, InviteHost, InviteInput, InvitePayload,
     InviteState, NetMode, REDEEM_TIMEOUT, RedeemOptions, StateDir, Status, SyncError,
     ensure_identity, parse_invite_input, redeem, start_engine, to_hex, unix_now,
+    vault_display_name,
 };
 use serde_json::json;
 
@@ -76,10 +77,9 @@ fn invite_code(vault: &Vault, state: &StateDir, json: bool) -> Result<(), CliErr
                 .to_owned(),
         ));
     }
-    let name = vault.root().file_name().unwrap_or_default();
     let payload = InvitePayload {
         ticket: control::invite(state)?,
-        vault_name: name.to_string_lossy().into_owned(),
+        vault_name: vault_display_name(vault.root()),
     };
     let (host, code) = InviteHost::start(payload, &state.config()?)?;
     let shown = json!({ "code": code.to_string(), "expires_in_secs": INVITE_LIFETIME.as_secs() });

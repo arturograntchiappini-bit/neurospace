@@ -132,6 +132,7 @@ impl Shared {
             Ok(()) => InviteState::Joined,
             Err(SyncError::InviteNoAttempt) => return,
             Err(SyncError::InviteWrongCode) => InviteState::WrongCode,
+            Err(SyncError::Invite(reason)) => InviteState::Failed(reason),
             Err(other) => InviteState::Failed(other.to_string()),
         };
         if self.claim(outcome) {
@@ -377,7 +378,8 @@ async fn redeem_async(code: &InviteCode, options: &RedeemOptions) -> Result<Invi
         }
         Err(error) => Err(error),
     };
-    endpoint.close().await;
+    // A close that never finishes must not hold the joiner past its own result.
+    let _ = timeout(SHUTDOWN_GRACE, endpoint.close()).await;
     result
 }
 
@@ -460,6 +462,15 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(host.state(), *wanted);
+    }
+
+    #[test]
+    fn should_report_a_failure_without_repeating_the_invite_failed_prefix() {
+        let shared = Shared::new(InviteCode::generate().unwrap(), payload());
+        shared.settle(Err(SyncError::Invite("the connection failed".into())));
+        shared.publish();
+        let state = locked(&shared.state).clone();
+        assert_eq!(state, InviteState::Failed("the connection failed".into()));
     }
 
     #[test]

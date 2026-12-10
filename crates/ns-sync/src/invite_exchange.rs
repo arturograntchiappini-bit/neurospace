@@ -1,6 +1,7 @@
 //! The invite exchange: a SPAKE2 password handshake over any byte stream, then the ticket.
 
 use std::fmt;
+use std::path::Path;
 use std::time::Duration;
 
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -29,6 +30,15 @@ pub struct InvitePayload {
     /// The vault name as the inviter wrote it; may be empty (the caller maps that to «Shared
     /// vault») and must be sanitised before use.
     pub vault_name: String,
+}
+
+/// The vault's folder name for the invite payload; empty when the folder cannot be resolved.
+pub fn vault_display_name(root: &Path) -> String {
+    // Canonical first, so `.` or a path with `..` still has a last component.
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    root.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 impl fmt::Debug for InvitePayload {
@@ -65,7 +75,9 @@ pub(crate) async fn host_exchange_with_idle<S: AsyncRead + AsyncWrite + Unpin>(
     if payload.vault_name.len() > MAX_VAULT_NAME {
         return Err(invite("vault name too long"));
     }
-    let key = host_handshake(stream, code, idle_deadline).await?;
+    let key = host_handshake(stream, code, idle_deadline)
+        .await
+        .map_err(spent_probe)?;
     let wire = Wire {
         ticket: payload.ticket.to_string(),
         vault_name: payload.vault_name.clone(),
@@ -117,6 +129,15 @@ struct Wire {
     ticket: String,
     #[serde(default)]
     vault_name: String,
+}
+
+/// A byte arrived but the exchange broke before the joiner proved the code (malformed or cut-off
+/// messages): that is a wrong attempt (spec 5.3), not a failure with a reason of its own.
+fn spent_probe(error: SyncError) -> SyncError {
+    match error {
+        SyncError::Invite(_) | SyncError::Protocol(_) => SyncError::InviteWrongCode,
+        other => other,
+    }
 }
 
 fn invite(why: &str) -> SyncError {
@@ -296,6 +317,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_treat_a_malformed_first_message_as_a_wrong_attempt() {
+        let (mut host, mut probe) = duplex(8192);
+        let (pl, right) = (payload(), code("4821-tiger-lamp"));
+        let probing = async {
+            write_frame(&mut probe, b"not a spake2 message")
+                .await
+                .unwrap();
+        };
+        let (host_result, ()) = tokio::join!(host_exchange(&mut host, &right, &pl), probing);
+        assert!(
+            matches!(host_result, Err(SyncError::InviteWrongCode)),
+            "{host_result:?}"
+        );
+    }
+
+    #[test]
+    fn should_name_the_vault_from_its_canonical_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Team notes");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        assert_eq!(
+            vault_display_name(&root.join("sub").join("..")),
+            "Team notes"
+        );
+        assert_eq!(vault_display_name(&root.join(".")), "Team notes");
+        assert_eq!(vault_display_name(&dir.path().join("missing")), "missing");
+    }
+
+    #[tokio::test]
     async fn should_fail_both_sides_with_a_wrong_password() {
         let (mut host, mut joiner) = duplex(8192);
         let (pl, right) = (payload(), code("4821-tiger-lamp"));
@@ -375,7 +425,10 @@ mod tests {
         let prefix = u32::try_from(INVITE_FRAME_MAX + 1).unwrap().to_be_bytes();
         raw.write_all(&prefix).await.unwrap();
         let result = host_exchange(&mut host, &right, &pl).await;
-        assert!(matches!(result, Err(SyncError::Protocol(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(SyncError::InviteWrongCode)),
+            "{result:?}"
+        );
     }
 
     /// Relays the joiner's bytes untouched and the host's frames, flipping a byte of the third.
@@ -581,7 +634,10 @@ mod tests {
             pos: 0,
         };
         let result = host_exchange(&mut reset_partial, &right, &pl).await;
-        assert!(matches!(result, Err(SyncError::Invite(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(SyncError::InviteWrongCode)),
+            "{result:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -598,7 +654,10 @@ mod tests {
         let (mut host, mut partial) = duplex(8192);
         partial.write_all(&[0]).await.unwrap();
         let result = host_exchange(&mut host, &right, &pl).await;
-        assert!(matches!(result, Err(SyncError::Invite(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(SyncError::InviteWrongCode)),
+            "{result:?}"
+        );
     }
 
     #[tokio::test]

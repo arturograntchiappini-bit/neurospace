@@ -23,7 +23,9 @@ pub use doc::{Hash32, NoteId, NoteView, SyncDoc, conflict_path, content_hash};
 pub use engine::{Command, DEBOUNCE, EngineEvent, EngineHandle, Network, RESCAN, TICK};
 pub use error::{Result, SyncError};
 pub use invite_code::{InviteCode, InviteInput, parse_invite_input};
-pub use invite_exchange::{INVITE_FRAME_MAX, InvitePayload, host_exchange, redeem_exchange};
+pub use invite_exchange::{
+    INVITE_FRAME_MAX, InvitePayload, host_exchange, redeem_exchange, vault_display_name,
+};
 pub use invite_net::{
     INVITE_ALPN, INVITE_LIFETIME, InviteHost, InviteState, REDEEM_TIMEOUT, RedeemOptions, redeem,
 };

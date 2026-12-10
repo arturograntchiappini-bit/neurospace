@@ -34,13 +34,24 @@ fn is_reserved(name: &str) -> bool {
     numbered || RESERVED.contains(&stem.as_str())
 }
 
+/// Unicode format characters (category Cf) that can hide or reorder text in a name: bidi
+/// overrides and isolates, zero-width marks, the byte order mark and the like. std has no
+/// category test, so the ranges are listed.
+fn is_format_char(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{180e}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+}
+
 /// Removes what cannot be in a folder name, trims spaces and dots, keeps at most 64 characters;
 /// an empty result or a Windows reserved name becomes `Shared vault`.
 pub fn sanitize_vault_name(raw: &str) -> String {
     let edge = |c: char| c == ' ' || c == '.';
     let kept: String = raw
         .chars()
-        .filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c))
+        .filter(|c| !c.is_control() && !is_format_char(*c) && !"<>:\"/\\|?*".contains(*c))
         .collect();
     let cut: String = kept
         .trim_matches(edge)
@@ -298,7 +309,11 @@ impl JoinForm {
         };
         self.job = None;
         match outcome {
-            Ok(prepared) => Some(prepared),
+            Ok(prepared) => {
+                // A pasted ticket is a password: do not keep it in the form.
+                self.input.clear();
+                Some(prepared)
+            }
             Err(error) => {
                 self.error = Some(format!("Could not join: {error}"));
                 None
@@ -329,6 +344,8 @@ mod tests {
             (" my notes ", "my notes"),
             ("tab\there", "tabhere"),
             ("Console", "Console"),
+            ("a\u{202e}b\u{2066}c\u{200b}d\u{feff}e", "abcde"),
+            ("\u{200f}\u{202a}", "Shared vault"),
         ];
         for (raw, want) in cases {
             assert_eq!(sanitize_vault_name(raw), want, "for {raw:?}");
@@ -336,6 +353,23 @@ mod tests {
         assert_eq!(sanitize_vault_name(&long), "x".repeat(64));
         let wide = "é".repeat(100);
         assert_eq!(sanitize_vault_name(&wide), "é".repeat(64));
+    }
+
+    #[test]
+    fn should_clear_the_pasted_ticket_after_a_successful_join() {
+        let mut form = JoinForm::default();
+        form.input = ticket_text();
+        let prepared = PreparedJoin {
+            vault: PathBuf::from("v"),
+            ticket: ticket_text(),
+        };
+        form.job = Some(Job::spawn(move || Ok(prepared), || {}));
+        let mut got = None;
+        while got.is_none() {
+            got = form.poll_job();
+            std::thread::yield_now();
+        }
+        assert!(form.input.is_empty());
     }
 
     #[test]

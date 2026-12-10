@@ -24,7 +24,9 @@ pub enum SyncError {
     #[error("invalid invite code: {0}")]
     InvalidCode(String),
     /// The peer proved it does not know the invite code (or the other side gave up on a wrong one).
-    #[error("the invite code is wrong")]
+    #[error(
+        "the invite code is wrong; that invite is now cancelled, ask the other device for a new code"
+    )]
     InviteWrongCode,
     /// Nobody answered to this invite code within the dial window.
     #[error(
@@ -87,6 +89,13 @@ pub type Result<T> = std::result::Result<T, SyncError>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_tell_the_joiner_that_a_wrong_code_cancels_the_invite() {
+        let text = SyncError::InviteWrongCode.to_string();
+        assert!(text.contains("cancelled"), "{text}");
+        assert!(text.contains("new code"), "{text}");
+    }
 
     #[test]
     fn should_tell_how_to_get_out_when_the_marker_is_missing() {

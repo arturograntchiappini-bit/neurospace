@@ -457,8 +457,10 @@ impl SyncPanel {
 
     /// Cancels the waiting invite and takes it off the screen.
     pub fn cancel_invite(&mut self, worker: &SyncWorker) {
-        if self.invite.take().is_some() {
-            log::record("invite cancelled");
+        if let Some(view) = self.invite.take() {
+            if let Some(line) = cancel_log_line(&view) {
+                log::record(line);
+            }
             worker.send(Request::CancelInvite);
         }
     }
@@ -552,6 +554,11 @@ impl SyncPanel {
         self.last_refresh = Some(now);
         Some(interval)
     }
+}
+
+/// The log line for cancelling `view`: only an invite still waiting is cancelled by the user.
+fn cancel_log_line(view: &InviteView) -> Option<&'static str> {
+    (view.state == InviteState::Waiting).then_some("invite cancelled")
 }
 
 fn log_invite_end(state: &InviteState) {
@@ -929,6 +936,24 @@ mod tests {
         panel.apply(Reply::InviteCode(Ok(("4821-tiger-lamp".into(), soon))));
         panel.apply(Reply::InviteState(None));
         assert!(panel.invite.is_none());
+    }
+
+    #[test]
+    fn should_log_a_cancel_only_for_an_invite_still_waiting() {
+        let view = |state| InviteView {
+            code: String::new(),
+            expires_at: Instant::now(),
+            state,
+        };
+        assert!(cancel_log_line(&view(InviteState::Waiting)).is_some());
+        for over in [
+            InviteState::Joined,
+            InviteState::WrongCode,
+            InviteState::Expired,
+            InviteState::Failed("x".into()),
+        ] {
+            assert!(cancel_log_line(&view(over)).is_none());
+        }
     }
 
     #[test]
