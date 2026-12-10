@@ -328,11 +328,11 @@ fn should_focus_search_field_with_ctrl_f() {
 fn should_list_backlinks_and_open_source() {
     let mut f = open_fixture();
     click_label(&mut f.harness, "a");
-    f.harness.get_by_label("BACKLINKS");
-    f.harness.get_by_label("OUTGOING LINKS");
-    f.harness.get_by_label("TAGS");
+    f.harness.get_by_label("Backlinks 1");
+    f.harness.get_by_label("Outgoing links 2");
+    f.harness.get_by_label("Tags 1");
     f.harness.get_by_label("#tag");
-    f.harness.get_by_label_contains("Back to [[a]]").click();
+    f.harness.get_by_label_contains("Back to a").click();
     f.harness.run();
     assert_eq!(open_path(&f.harness).as_deref(), Some("b.md"));
 }
@@ -785,4 +785,53 @@ fn header_fits_at_zoom(zoom: f32) {
 fn should_not_overlap_header_controls_at_zoom_0_75_and_2() {
     header_fits_at_zoom(0.75);
     header_fits_at_zoom(2.0);
+}
+
+#[test]
+fn should_collapse_a_section_and_remember_it() {
+    let mut f = open_fixture();
+    click_label(&mut f.harness, "a");
+    f.harness.get_by_label_contains("Back to a");
+    click_label(&mut f.harness, "Backlinks 1");
+    assert!(f.harness.query_by_label_contains("Back to a").is_none());
+    f.harness.get_all_by_label("b").next().unwrap().click();
+    f.harness.run();
+    assert_eq!(open_path(&f.harness).as_deref(), Some("b.md"));
+    f.harness.get_by_label("Backlinks 1");
+    assert!(f.harness.query_by_label_contains("Link to b").is_none());
+    click_label(&mut f.harness, "Backlinks 1");
+    f.harness.get_by_label_contains("Link to b");
+}
+
+#[test]
+fn should_keep_a_long_emoji_backlink_card_inside_the_panel_at_both_zoom_levels() {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let long = "😀".repeat(50);
+    fs::write(
+        vault.join(format!("{long}.md")),
+        format!("see [[a]] {long}"),
+    )
+    .unwrap();
+    let (mut harness, _dir) = harness(Some(&vault));
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    click_label(&mut harness, "a");
+    for zoom in [0.75, 2.0] {
+        harness.ctx.set_zoom_factor(zoom);
+        harness.run();
+        let screen = harness.ctx.content_rect();
+        let card = harness.get_by_label_contains("see a");
+        let rect = card.rect();
+        assert!(
+            screen.contains_rect(rect),
+            "{rect:?} outside {screen:?} at {zoom}"
+        );
+        assert!(
+            rect.width() < screen.width() * 0.6,
+            "card too wide at {zoom}"
+        );
+    }
 }

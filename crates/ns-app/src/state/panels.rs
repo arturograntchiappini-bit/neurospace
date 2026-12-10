@@ -181,6 +181,8 @@ pub struct InspectorCache {
     key: Option<InspectorKey>,
     data: InspectorData,
     computed: usize,
+    /// Which sections (backlinks, outgoing links, tags) are folded; kept for the session only.
+    pub collapsed: [bool; 3],
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -232,11 +234,41 @@ impl InspectorCache {
 
 fn compute(workspace: &Workspace, path: &NotePath) -> InspectorData {
     let (outgoing, tags) = own_links(workspace, path);
+    let mut backlinks = workspace.index().backlinks(&path.key());
+    for backlink in &mut backlinks {
+        backlink.context = excerpt(&backlink.context);
+    }
     InspectorData {
-        backlinks: workspace.index().backlinks(&path.key()),
+        backlinks,
         outgoing,
         tags,
     }
+}
+
+/// Longest excerpt of a backlink card, in characters.
+const EXCERPT_CHARS: usize = 120;
+
+/// One readable line of `line`: `[[Target|Alias]]` shows `Alias`, `[[Target]]` and `![[Target]]`
+/// show `Target`, whitespace is collapsed, and the text is cut at 120 characters with «…».
+pub fn excerpt(line: &str) -> String {
+    let mut text = String::new();
+    let mut rest = line;
+    while let Some(start) = rest.find("[[") {
+        let Some(len) = rest[start + 2..].find("]]") else {
+            break;
+        };
+        let inner = &rest[start + 2..start + 2 + len];
+        text.push_str(rest[..start].trim_end_matches('!'));
+        text.push_str(inner.split_once('|').map_or(inner, |(_, alias)| alias));
+        rest = &rest[start + 4 + len..];
+    }
+    text.push_str(rest);
+    let mut words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((cut, _)) = words.char_indices().nth(EXCERPT_CHARS) {
+        words.truncate(cut);
+        words.push('…');
+    }
+    words
 }
 
 fn own_links(workspace: &Workspace, path: &NotePath) -> (Vec<OutLink>, Vec<String>) {
@@ -442,6 +474,33 @@ mod tests {
         ws.rename(&p("a.md"), "z").unwrap();
         assert_eq!(search.update(&ws, t0 + ms(160)), None);
         assert_eq!(search.hits()[0].path, p("z.md"));
+    }
+
+    #[test]
+    fn should_render_links_in_an_excerpt_as_their_visible_text() {
+        assert_eq!(
+            excerpt("see [[Target|Alias]] and [[Plain]]"),
+            "see Alias and Plain"
+        );
+        assert_eq!(excerpt("![[pic.png]] here"), "pic.png here");
+        assert_eq!(excerpt("[[Note#Head|Shown]]"), "Shown");
+    }
+
+    #[test]
+    fn should_collapse_whitespace_and_cut_an_excerpt_at_120_chars() {
+        assert_eq!(excerpt("  a \t b  "), "a b");
+        let cut = excerpt(&"é".repeat(130));
+        assert_eq!(cut.chars().count(), 121);
+        assert!(cut.ends_with('…'));
+        assert_eq!(excerpt(&"x".repeat(120)), "x".repeat(120));
+    }
+
+    #[test]
+    fn should_keep_backlink_excerpts_in_the_cache() {
+        let (_dir, mut ws) = workspace(&[("a.md", "x"), ("b.md", "back to [[a|home]]")]);
+        ws.select(&p("a.md")).unwrap();
+        let mut cache = InspectorCache::default();
+        assert_eq!(cache.data(&ws).backlinks[0].context, "back to home");
     }
 
     #[test]

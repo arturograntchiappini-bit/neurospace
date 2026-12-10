@@ -16,6 +16,8 @@ pub const RADIUS: u8 = 12;
 const CHIP_RADIUS: u8 = 8;
 /// Side of a square top bar button, in points.
 pub const BAR_BUTTON: f32 = 28.0;
+/// Inner padding of a backlink card in the right panel.
+pub const CARD_PAD: f32 = 8.0;
 /// Height of a row of the file tree.
 pub const TREE_ROW: f32 = 28.0;
 /// Corner radius of a file tree row's hover and selection fill.

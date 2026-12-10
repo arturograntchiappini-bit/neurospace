@@ -332,7 +332,7 @@ fn folder_a11y(ui: &Ui, response: &Response, info: &FolderInfo) {
 }
 
 /// Draws the icon `glyph` centred in `slot`, when the row laid the slot out.
-fn paint_glyph(ui: &Ui, slot: Option<Rect>, (glyph, size): (char, f32), color: Color32) {
+pub(crate) fn paint_glyph(ui: &Ui, slot: Option<Rect>, (glyph, size): (char, f32), color: Color32) {
     let Some(slot) = slot else { return };
     let font = FontId::new(size, theme::icons_family());
     ui.painter()

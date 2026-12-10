@@ -209,7 +209,7 @@ fn should_hide_and_show_left_panel_with_sidebar_toggle() {
 #[test]
 fn should_hide_and_show_right_panel_with_inspector_toggle() {
     let (mut harness, _dir, _scratch) = open_vault_harness();
-    harness.get_by_label("OUTGOING LINKS");
+    harness.get_by_label_contains("Outgoing links");
     for _ in 0..2 {
         harness.get_by_label("Menu").click();
         harness.run();
@@ -218,12 +218,12 @@ fn should_hide_and_show_right_panel_with_inspector_toggle() {
         harness.key_press(Key::Escape);
         harness.run();
     }
-    harness.get_by_label("OUTGOING LINKS");
+    harness.get_by_label_contains("Outgoing links");
     harness.get_by_label("Menu").click();
     harness.run();
     harness.get_by_label("Links panel").click();
     harness.run();
-    assert!(harness.query_by_label("OUTGOING LINKS").is_none());
+    assert!(harness.query_by_label_contains("Outgoing links").is_none());
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn should_keep_side_panels_within_thirty_percent_of_a_small_zoomed_window() {
     let width = harness.ctx.content_rect().width();
     // Node rectangles are in points, like `width`.
     let search = harness.get_by_label("Search notes").rect();
-    let links = harness.get_by_label("OUTGOING LINKS").rect();
+    let links = harness.get_by_label_contains("Outgoing links").rect();
     let (left_edge, right_edge) = (search.right(), links.left());
     assert!(
         left_edge <= 0.3 * width,
@@ -588,14 +588,14 @@ fn should_tab_through_the_top_bar_in_reading_order() {
 #[test]
 fn should_toggle_the_links_panel_with_ctrl_shift_l() {
     let (mut harness, _dir, _scratch) = open_vault_harness();
-    harness.get_by_label("OUTGOING LINKS");
+    harness.get_by_label_contains("Outgoing links");
     let keys = Modifiers::COMMAND | Modifiers::SHIFT;
     harness.key_press_modifiers(keys, Key::L);
     harness.run();
-    assert!(harness.query_by_label("OUTGOING LINKS").is_none());
+    assert!(harness.query_by_label_contains("Outgoing links").is_none());
     harness.key_press_modifiers(keys, Key::L);
     harness.run();
-    harness.get_by_label("OUTGOING LINKS");
+    harness.get_by_label_contains("Outgoing links");
 }
 
 #[test]
