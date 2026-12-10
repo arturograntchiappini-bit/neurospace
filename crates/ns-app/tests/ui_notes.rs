@@ -826,14 +826,9 @@ fn should_keep_a_long_emoji_backlink_card_inside_the_panel_at_both_zoom_levels()
         let screen = harness.ctx.content_rect();
         let card = harness.get_by_label_contains("see a");
         let rect = card.rect();
-        assert!(
-            screen.contains_rect(rect),
-            "{rect:?} outside {screen:?} at {zoom}"
-        );
-        assert!(
-            rect.width() < screen.width() * 0.6,
-            "card too wide at {zoom}"
-        );
+        assert!(screen.contains_rect(rect), "{rect:?} outside at {zoom}");
+        assert!(rect.width() < screen.width() * 0.6, "too wide at {zoom}");
+        assert_eq!(elided_texts(&harness, rect), 2, "elision at {zoom}");
     }
 }
 
@@ -943,4 +938,93 @@ fn should_draw_row_names_and_the_empty_message_at_the_body_size() {
     let hint = "No notes yet \u{2014} New note (Ctrl+N)";
     let rect = harness.get_by_label(hint).rect();
     assert_eq!(painted_font_size(&harness, hint, rect), 13.5);
+}
+
+#[test]
+fn should_announce_whether_a_section_is_expanded() {
+    let mut f = open_fixture();
+    click_label(&mut f.harness, "a");
+    assert_eq!(
+        f.harness
+            .get_by_label("Backlinks 1")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    click_label(&mut f.harness, "Backlinks 1");
+    assert_eq!(
+        f.harness
+            .get_by_label("Backlinks 1")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(false)
+    );
+}
+
+#[test]
+fn should_open_a_backlink_card_from_the_keyboard_with_a_visible_focus_ring() {
+    let mut f = open_fixture();
+    click_label(&mut f.harness, "a");
+    let card = f.harness.get_by_label_contains("Back to a");
+    card.focus();
+    f.harness.run();
+    let card = f.harness.get_by_label_contains("Back to a");
+    assert!(card.is_focused());
+    let rect = card.rect();
+    assert!(
+        has_ring(&f.harness, rect),
+        "no focus ring painted on the focused card"
+    );
+    f.harness.key_press(Key::Enter);
+    f.harness.run();
+    assert_eq!(open_path(&f.harness).as_deref(), Some("b.md"));
+}
+
+/// Whether a stroked rectangle matching `rect` is painted.
+fn has_ring(harness: &Harness<'static, NeurospaceApp>, rect: Rect) -> bool {
+    fn walk(shape: &Shape, rect: Rect) -> bool {
+        match shape {
+            Shape::Rect(r) => r.stroke.width > 0.0 && r.rect.intersects(rect),
+            Shape::Vec(shapes) => shapes.iter().any(|inner| walk(inner, rect)),
+            _ => false,
+        }
+    }
+    harness.output().shapes.iter().any(|c| walk(&c.shape, rect))
+}
+
+#[test]
+fn should_build_only_the_visible_backlink_cards() {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    for i in 0..1000 {
+        fs::write(vault.join(format!("n{i:04}.md")), "links to [[a]]").unwrap();
+    }
+    let (mut harness, _dir) = harness(Some(&vault));
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    click_label(&mut harness, "a");
+    harness.get_by_label("Backlinks 1001");
+    let built = harness.get_all_by_label_contains("links to a").count();
+    assert!(built > 0 && built < 60, "{built} cards were built");
+}
+
+/// How many texts painted inside `row` were cut short with «…» by their layout.
+fn elided_texts(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> usize {
+    fn walk(shape: &Shape, row: Rect) -> usize {
+        match shape {
+            Shape::Text(run) => usize::from(run.galley.elided && row.contains(run.pos)),
+            Shape::Vec(shapes) => shapes.iter().map(|inner| walk(inner, row)).sum(),
+            _ => 0,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .map(|c| walk(&c.shape, row))
+        .sum()
 }

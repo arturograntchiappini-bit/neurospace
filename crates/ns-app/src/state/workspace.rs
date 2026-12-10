@@ -83,6 +83,7 @@ pub struct Workspace {
     write_generation: u64,
     index_swaps: u64,
     other_note_writes: u64,
+    note_switches: u64,
     written: Vec<NoteKey>,
     buffer_generation: u64,
     notices: Vec<Notice>,
@@ -105,6 +106,7 @@ impl Workspace {
             write_generation: 0,
             index_swaps: 0,
             other_note_writes: 0,
+            note_switches: 0,
             written: Vec::new(),
             buffer_generation: 0,
             notices: Vec::new(),
@@ -165,6 +167,12 @@ impl Workspace {
         self.other_note_writes + self.index_swaps
     }
 
+    /// Counts the times another note was opened. Backlinks cached for a note are stale once the
+    /// user went elsewhere and edited, even if nobody looked at the panel in between.
+    pub fn note_switches(&self) -> u64 {
+        self.note_switches
+    }
+
     /// Opens a note, saving a dirty open one first (or keeping its text in a conflict note, see
     /// `save_or_keep`).
     ///
@@ -176,6 +184,9 @@ impl Workspace {
         // This read is newer than any rebuild already running.
         self.write_generation += 1;
         self.buffer_generation += 1;
+        if self.open.as_ref().is_none_or(|open| open.path != *path) {
+            self.note_switches += 1;
+        }
         self.open = Some(clean_note(path.clone(), text));
         Ok(())
     }

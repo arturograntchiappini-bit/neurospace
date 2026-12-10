@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ns_core::{Backlink, OutLink};
 
-use crate::state::{InspectorCache, NoteAction, Workspace};
+use crate::state::{InspectorCache, InspectorData, NoteAction, Section, Workspace};
 use crate::ui::sidebar::{paint_glyph, row_button};
 use crate::ui::theme::{self, Palette, TypeScale, glyphs};
 
@@ -25,28 +25,47 @@ pub fn show(
     let action = ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            let counts = [data.backlinks.len(), data.outgoing.len(), data.tags.len()];
-            let titles = ["Backlinks", "Outgoing links", "Tags"];
             let mut action = None;
-            for (i, title) in titles.into_iter().enumerate() {
-                if section_header(ui, p, &format!("{title} {}", counts[i]), collapsed[i]) {
+            for section in Section::ALL {
+                let i = section as usize;
+                if section_header(ui, p, &header_text(section, data), collapsed[i]) {
                     collapsed[i] = !collapsed[i];
                 }
-                if collapsed[i] {
-                    continue;
+                if !collapsed[i] {
+                    action = action.or(section_body(ui, p, section, data));
                 }
-                let shown = match i {
-                    0 => backlinks(ui, p, &data.backlinks),
-                    1 => outgoing(ui, p, &data.outgoing),
-                    _ => tags(ui, p, &data.tags),
-                };
-                action = action.or(shown);
             }
             action
         })
         .inner;
     cache.collapsed = collapsed;
     action
+}
+
+/// «Backlinks 5»: the section title and how many entries it holds.
+fn header_text(section: Section, data: &InspectorData) -> String {
+    let count = match section {
+        Section::Backlinks => data.backlinks.len(),
+        Section::Outgoing => data.outgoing.len(),
+        Section::Tags => data.tags.len(),
+    };
+    format!("{} {count}", section.title())
+}
+
+fn section_body(
+    ui: &mut Ui,
+    p: &Palette,
+    section: Section,
+    data: &InspectorData,
+) -> Option<NoteAction> {
+    match section {
+        Section::Backlinks => backlinks(ui, p, &data.backlinks),
+        Section::Outgoing => outgoing(ui, p, &data.outgoing),
+        Section::Tags => {
+            tags(ui, p, &data.tags);
+            None
+        }
+    }
 }
 
 /// A full-width header button: chevron, then «Title 5» in the section-header font; true when
@@ -74,7 +93,12 @@ fn section_header(ui: &mut Ui, p: &Palette, text: &str, collapsed: bool) -> bool
     };
     let color = p.text_secondary.to_color32();
     paint_glyph(ui, shown.rect(chevron), (glyph, TypeScale::SMALL), color);
-    shown.response.clicked()
+    let response = &shown.response;
+    response.widget_info(|| WidgetInfo::labeled(Role::DisclosureTriangle, true, text));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_expanded(!collapsed);
+    });
+    response.clicked()
 }
 
 fn none_label(ui: &mut Ui, p: &Palette) {
@@ -85,32 +109,47 @@ fn backlinks(ui: &mut Ui, p: &Palette, backlinks: &[Backlink]) -> Option<NoteAct
     if backlinks.is_empty() {
         none_label(ui, p);
     }
+    let height = card_height(ui);
+    let step = height + ui.spacing().item_spacing.y;
+    // Cards have one fixed height, so only those in view are built: the rest is empty space.
+    let top = ui.cursor().min.y;
+    let view = ui.clip_rect();
+    let first = (((view.min.y - top) / step).floor().max(0.0) as usize).min(backlinks.len());
+    let last = (((view.max.y - top) / step).ceil().max(0.0) as usize).min(backlinks.len());
+    ui.add_space(first as f32 * step);
     let mut action = None;
-    for backlink in backlinks {
-        if card(ui, p, backlink.from.stem(), &backlink.context) {
+    for (i, backlink) in backlinks.iter().enumerate().take(last).skip(first) {
+        if card(ui, p, (i, backlink), height) {
             action = Some(NoteAction::Open(backlink.from.clone()));
         }
     }
+    ui.add_space((backlinks.len() - last) as f32 * step);
     action
 }
 
+/// Height of every backlink card: a name row, an excerpt row and the padding.
+fn card_height(ui: &Ui) -> f32 {
+    let rows = ui.fonts_mut(|fonts| {
+        let name = FontId::new(TypeScale::BODY, theme::bold_family());
+        fonts.row_height(&name) + fonts.row_height(&FontId::proportional(TypeScale::SMALL))
+    });
+    rows + 2.0 * theme::CARD_PAD
+}
+
 /// A backlink card: the source note's name over a one-line excerpt, both cut to the width with
-/// «…»; the full name shows on hover. True when clicked.
-fn card(ui: &mut Ui, p: &Palette, name: &str, excerpt: &str) -> bool {
+/// «…»; the full name shows on hover. True when clicked. `index` keys the widget id, so a card
+/// keeps its focus while scrolled out of view.
+fn card(ui: &mut Ui, p: &Palette, (index, backlink): (usize, &Backlink), height: f32) -> bool {
+    let (name, excerpt) = (backlink.from.stem(), backlink.context.as_str());
     let width = ui.available_width();
     let inner = width - 2.0 * theme::CARD_PAD;
-    let title = line(
-        ui,
-        name,
-        (FontId::new(TypeScale::BODY, theme::bold_family()), p.accent),
-        inner,
-    );
+    let bold = FontId::new(TypeScale::BODY, theme::bold_family());
+    let title = line(ui, name, (bold, p.accent), inner);
     let small = FontId::proportional(TypeScale::SMALL);
     let body = line(ui, excerpt, (small, p.text_secondary), inner);
-    let height = title.size().y + body.size().y + 2.0 * theme::CARD_PAD;
-    let (_, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    let label = format!("{name} {excerpt}");
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    let (_, rect) = ui.allocate_space(vec2(width, height));
+    let response = ui.interact(rect, ui.make_persistent_id(("card", index)), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {excerpt}")));
     paint_card(ui, p, &response, [title, body]);
     response.on_hover_text(name).clicked()
 }
@@ -132,11 +171,21 @@ fn paint_card(ui: &Ui, p: &Palette, response: &Response, lines: [Arc<Galley>; 2]
             .rect_stroke(rect, radius, stroke, StrokeKind::Inside);
     }
     let [title, body] = lines;
+    let ink = response.hovered() || response.has_focus();
     let origin = rect.min + vec2(theme::CARD_PAD, theme::CARD_PAD);
     let below = origin + vec2(0.0, title.size().y);
-    ui.painter().galley(origin, title, p.accent.to_color32());
-    ui.painter()
-        .galley(below, body, p.text_secondary.to_color32());
+    // On the hover fill both lines take the primary colour: it keeps AA over every glass.
+    let paint = |at, galley: Arc<Galley>| {
+        if ink {
+            let color = p.text_primary.to_color32();
+            ui.painter()
+                .galley_with_override_text_color(at, galley, color);
+        } else {
+            ui.painter().galley(at, galley, Color32::PLACEHOLDER);
+        }
+    };
+    paint(origin, title);
+    paint(below, body);
 }
 
 /// `text` laid out on one row of `width`, ending in «…» when it does not fit.
@@ -187,7 +236,7 @@ fn attachment_row(ui: &mut Ui, p: &Palette, target: &str) {
     ui.label(job);
 }
 
-fn tags(ui: &mut Ui, p: &Palette, tags: &[String]) -> Option<NoteAction> {
+fn tags(ui: &mut Ui, p: &Palette, tags: &[String]) {
     if tags.is_empty() {
         none_label(ui, p);
     }
@@ -196,5 +245,4 @@ fn tags(ui: &mut Ui, p: &Palette, tags: &[String]) -> Option<NoteAction> {
             theme::chip_frame(p).show(ui, |ui| ui.label(format!("#{tag}")));
         }
     });
-    None
 }

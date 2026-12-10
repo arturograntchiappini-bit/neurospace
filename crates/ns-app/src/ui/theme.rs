@@ -990,6 +990,20 @@ mod tests {
     }
 
     #[test]
+    fn should_read_hovered_cards_over_every_glass_surface() {
+        for theme in THEMES {
+            for material in MATERIALS {
+                let p = palette(theme, material);
+                for (surface, below) in glass_surfaces(&p, material) {
+                    let hovered = composite(p.hover, below);
+                    let what = format!("{theme:?} {material:?}: card text on hovered {surface}");
+                    assert_contrast(&what, p.text_primary, hovered, 4.5);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn should_meet_graphics_contrast_in_the_top_bar_in_every_theme_and_material() {
         for theme in THEMES {
             for material in MATERIALS {
