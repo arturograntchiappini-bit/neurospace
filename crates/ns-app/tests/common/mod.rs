@@ -4,8 +4,9 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui::Context;
+use eframe::egui::{Context, Rect, Role};
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ns_app::app::{AppOptions, NeurospaceApp, prepare_context};
 use tempfile::TempDir;
 
@@ -51,5 +52,35 @@ pub fn run_until(
         }
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// Name and rectangle of every top bar button, left to right.
+pub fn bar_rects(harness: &Harness<NeurospaceApp>) -> Vec<(String, Rect)> {
+    let mut rects: Vec<_> = harness
+        .query_all_by_role(Role::Button)
+        .filter(|node| node.rect().center().y < 48.0)
+        .map(|node| {
+            let name = node.accesskit_node().label().unwrap_or_default();
+            (name, node.rect())
+        })
+        .collect();
+    rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+    rects
+}
+
+/// Fails unless every top bar button is inside the window and none overlaps its neighbour.
+pub fn assert_top_bar_fits(harness: &Harness<NeurospaceApp>) {
+    let width = harness.ctx.content_rect().width();
+    let rects = bar_rects(harness);
+    assert!(rects.len() >= 8, "{rects:?}");
+    for (name, rect) in &rects {
+        let inside = rect.left() >= 0.0 && rect.right() <= width;
+        assert!(inside, "{name} outside {width}: {rects:?}");
+    }
+    for pair in rects.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let apart = a.1.right() <= b.1.left() + 0.5;
+        assert!(apart, "{} overlaps {}: {rects:?}", a.0, b.0);
     }
 }

@@ -14,6 +14,26 @@ pub const GUTTER: f32 = 8.0;
 /// Corner radius of panels and the document surface, in points.
 pub const RADIUS: u8 = 12;
 const CHIP_RADIUS: u8 = 8;
+/// Side of a square top bar button, in points.
+pub const BAR_BUTTON: f32 = 28.0;
+/// Height of a segment of the view control and of the sync pill, in points.
+pub const BAR_SEGMENT: f32 = 24.0;
+/// Diameter of the sync pill's dot, in points.
+pub const BAR_DOT: f32 = 8.0;
+/// The widest the vault name grows in the top bar, in points.
+pub const BAR_VAULT_NAME_MAX: f32 = 150.0;
+/// The same when only «New note» and «Search» are icons.
+pub const BAR_VAULT_NAME_MAX_COMPACT: f32 = 140.0;
+/// Gap between the segments of the view control, in points.
+pub const BAR_SEGMENT_GAP: f32 = 2.0;
+/// Padding around the segments inside their frame, in points.
+pub const BAR_SEGMENT_MARGIN: i8 = 2;
+/// Corner radius of the sync pill.
+pub const BAR_PILL_RADIUS: u8 = 14;
+/// Space between top bar controls when every one of them is an icon, in points.
+pub const BAR_TINY_SPACING: f32 = 4.0;
+/// Space between groups of items in a menu, in points.
+pub const MENU_GAP: f32 = 4.0;
 /// Size of the invite code shown in the sync window.
 pub const INVITE_CODE_SIZE: f32 = 28.0;
 /// The widest the note's text column grows, in points (spec 5.3).
@@ -945,6 +965,36 @@ mod tests {
                 let wanted = if theme == Theme::Dark { 3.0 } else { 4.5 };
                 let what = format!("{theme:?} {material:?}: accent_fill on document");
                 assert_contrast(&what, p.accent_fill, p.document, wanted);
+            }
+        }
+    }
+
+    #[test]
+    fn should_meet_graphics_contrast_in_the_top_bar_in_every_theme_and_material() {
+        for theme in THEMES {
+            for material in MATERIALS {
+                assert_bar_graphics_contrast(theme, material);
+            }
+        }
+    }
+
+    /// The pill dot and the outline of the selected segment sit on `hover` over the glass of the
+    /// top bar. `accent_fill` itself reaches only about 2.5 : 1 there in the dark theme (it must
+    /// stay dark enough for white text), so the outline in `text_secondary` carries the state.
+    fn assert_bar_graphics_contrast(theme: Theme, material: Material) {
+        let p = palette(theme, material);
+        for (surface, glass) in glass_surfaces(&p, material) {
+            let below = composite(p.hover, glass);
+            let graphics = [
+                ("segment outline", p.text_secondary),
+                ("success", p.success),
+                ("warning", p.warning),
+                ("danger", p.danger),
+                ("offline dot", p.text_secondary),
+            ];
+            for (name, colour) in graphics {
+                let what = format!("{theme:?} {material:?}: {name} on hover over {surface}");
+                assert_contrast(&what, colour, below, 3.0);
             }
         }
     }

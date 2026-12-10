@@ -1,10 +1,13 @@
 //! The «Menu» menu and the text size keys (spec 9.2).
 
-use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Ui};
+use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, RichText, Ui};
 
 use crate::state::settings::{Settings, ThemeChoice, ZOOM_STEP};
 use crate::ui::theme::{self, TypeScale, glyphs};
 use crate::ui::top_bar;
+
+/// The keys of «Links panel».
+pub const LINKS_SHORTCUT: &str = "Ctrl+Shift+L";
 
 /// What the user did in the menu this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,11 +22,19 @@ pub fn menu_button(ui: &mut Ui, settings: &mut Settings, links_panel: &mut bool)
     let icon = theme::icon(ui, glyphs::MORE, TypeScale::ICON);
     let button = ui.menu_button(icon, |ui| {
         outcome = menu_items(ui, settings);
-        ui.add_space(4.0);
-        ui.checkbox(links_panel, "Links panel");
+        ui.add_space(theme::MENU_GAP);
+        links_row(ui, links_panel);
     });
     top_bar::named(button.response, "Menu", None);
     outcome
+}
+
+/// The «Links panel» checkbox with its shortcut next to it.
+fn links_row(ui: &mut Ui, shown: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.checkbox(shown, "Links panel");
+        ui.label(RichText::new(LINKS_SHORTCUT));
+    });
 }
 
 fn menu_items(ui: &mut Ui, settings: &mut Settings) -> MenuOutcome {
@@ -38,12 +49,12 @@ fn menu_items(ui: &mut Ui, settings: &mut Settings) -> MenuOutcome {
             .selectable_value(&mut settings.theme, choice, name)
             .changed();
     }
-    ui.add_space(4.0);
+    ui.add_space(theme::MENU_GAP);
     let reduce = ui.checkbox(&mut settings.reduce_transparency, "Reduce transparency");
     outcome.settings_changed |= reduce.changed();
     let motion = ui.checkbox(&mut settings.reduce_motion, "Reduce motion");
     outcome.settings_changed |= motion.changed();
-    ui.add_space(4.0);
+    ui.add_space(theme::MENU_GAP);
     outcome.settings_changed |= text_size_items(ui, settings);
     outcome
 }

@@ -16,8 +16,6 @@ use crate::ui::menu::{self, MenuOutcome};
 use crate::ui::theme::{self, DOCUMENT_PADDING, GUTTER, Palette, glyphs};
 use crate::ui::top_bar::{self, Density, VaultChoice};
 
-/// Space between top bar controls when every one of them is an icon.
-const TINY_SPACING: f32 = 4.0;
 /// A side panel never takes more than this fraction of the window width.
 const SIDE_PANEL_MAX_FRACTION: f32 = 0.3;
 const GAP: i8 = GUTTER as i8;
@@ -142,30 +140,37 @@ fn measured<R>(
     result
 }
 
+const RIGHT_KEY: &str = "right_cluster_width";
+
 /// Adds `add` at the right end of the row.
 fn right_aligned<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let pad = |ui: &Ui, width: f32| ui.available_width() - width;
-    measured(ui, "right_cluster_width", pad, add)
+    measured(ui, RIGHT_KEY, pad, add)
 }
 
-/// Adds `add` centred on `centre_x`, or right after what is already there when that is too far
-/// left.
+/// Adds `add` centred on `centre_x`, but never so far right that the right cluster (whose
+/// width is remembered from the last frame) no longer fits, and never left of what is there.
 fn centred<R>(ui: &mut Ui, centre_x: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let pad = |ui: &Ui, width: f32| centre_x - width / 2.0 - ui.cursor().left();
+    let right_id = ui.scope_id().with(RIGHT_KEY);
+    let right: f32 = ui.data(|data| data.get_temp(right_id)).unwrap_or(0.0);
+    let pad = |ui: &Ui, width: f32| {
+        let room = ui.available_width() - width - right - ui.spacing().item_spacing.x * 2.0;
+        (centre_x - width / 2.0 - ui.cursor().left()).min(room)
+    };
     measured(ui, "centre_cluster_width", pad, add)
 }
 
 fn top_bar_row(ui: &mut Ui, p: &Palette, bar: TopBar<'_>) -> TopBarOutcome {
     let density = Density::of(ui.ctx().content_rect().width());
     if density == Density::Tiny {
-        ui.spacing_mut().item_spacing.x = TINY_SPACING;
+        ui.spacing_mut().item_spacing.x = theme::BAR_TINY_SPACING;
     }
     let toggle = top_bar::icon_button(ui, glyphs::SIDEBAR, "Toggle sidebar", None);
     if toggle.clicked() {
         bar.sidebars.left = !bar.sidebars.left;
     }
     let recent = &bar.settings.recent_vaults;
-    let vault = top_bar::vault_switcher(ui, bar.vault, recent, density);
+    let vault = top_bar::vault_switcher(ui, (p, density), bar.vault, recent);
     let middle = ui.max_rect().center().x;
     let view = |ui: &mut Ui| top_bar::segmented(ui, p, bar.mode, density);
     let set_view = centred(ui, middle, view);

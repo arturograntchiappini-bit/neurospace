@@ -728,6 +728,8 @@ impl NeurospaceApp {
         }
         self.view.editor.preview ^= pressed(ctx, Key::E);
         self.view.graph ^= pressed(ctx, Key::G);
+        self.view.sidebars.right ^=
+            pressed_with(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::L);
         if pressed(ctx, Key::F) {
             self.view.sidebars.left = true;
             ctx.memory_mut(|memory| memory.request_focus(sidebar::search_field_id()));
@@ -769,7 +771,11 @@ impl NeurospaceApp {
 }
 
 fn pressed(ctx: &Context, key: Key) -> bool {
-    let shortcut = KeyboardShortcut::new(Modifiers::COMMAND, key);
+    pressed_with(ctx, Modifiers::COMMAND, key)
+}
+
+fn pressed_with(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
+    let shortcut = KeyboardShortcut::new(modifiers, key);
     ctx.input_mut(|input| input.consume_shortcut(&shortcut))
 }
 

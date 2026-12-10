@@ -135,9 +135,18 @@ fn open_with_settings(
     control: FakeControl,
     settings: Settings,
 ) -> (Harness<'static, NeurospaceApp>, TempDir) {
+    open_named(control, settings, "vault")
+}
+
+/// Like `open_with_settings`, with the vault folder called `folder`.
+fn open_named(
+    control: FakeControl,
+    settings: Settings,
+    folder: &str,
+) -> (Harness<'static, NeurospaceApp>, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     settings.save(&dir.path().join("app.json")).unwrap();
-    let vault = dir.path().join("vault");
+    let vault = dir.path().join(folder);
     fs::create_dir_all(&vault).unwrap();
     fs::write(vault.join("Alpha.md"), "# Alpha\n").unwrap();
     let options = AppOptions {
@@ -168,9 +177,17 @@ fn wait_for_label(harness: &mut Harness<'static, NeurospaceApp>, label: &str) {
 
 fn open_window(harness: &mut Harness<'static, NeurospaceApp>) {
     // The pill is the only button of the top bar that names the sync state.
-    let pill = ["Sync off", "Syncing…", "Offline", "Synced", "Sync error"]
-        .into_iter()
-        .find_map(|label| harness.query_by_role_and_label(Role::Button, label));
+    let pill = [
+        "Sync off",
+        "Sync: Syncing…",
+        "Sync: Offline",
+        "Sync: Synced",
+        "Sync error",
+        "Sync: No devices",
+        "Sync: other app",
+    ]
+    .into_iter()
+    .find_map(|label| harness.query_by_role_and_label(Role::Button, label));
     pill.unwrap().click();
     harness.run();
 }
@@ -250,7 +267,7 @@ fn should_show_read_only_status_when_handled_elsewhere() {
     control.start = StartOutcome::HandledElsewhere;
     control.status = Some(status());
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Synced");
+    wait_for_label(&mut harness, "Sync: Synced");
     open_window(&mut harness);
     wait_for_label(&mut harness, "Relay: https://relay.example");
     harness.get_by_label("Sync is handled by another process (for example `ns sync run`).");
@@ -292,10 +309,14 @@ fn should_show_a_synced_pill_with_peers_online_in_its_tooltip_when_sync_runs() {
     control.configured = true;
     control.status = Some(status());
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Synced");
-    harness.get_by_label("Synced").hover();
+    wait_for_label(&mut harness, "Sync: Synced");
+    harness.get_by_label("Sync: Synced").hover();
     harness.run();
-    harness.get_by_label("1 of 2 peers online");
+    harness.get_by_label("Synced: 1 of 2 peers online");
+    assert_eq!(
+        harness.query_all_by_label_contains("peers online").count(),
+        1
+    );
 }
 
 #[test]
@@ -309,7 +330,28 @@ fn should_show_an_offline_pill_when_no_peer_is_online() {
         .for_each(|peer| peer.connected = false);
     control.status = Some(offline);
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Offline");
+    wait_for_label(&mut harness, "Sync: Offline");
+}
+
+#[test]
+fn should_show_no_devices_when_sync_runs_without_paired_peers() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    let mut alone = status();
+    alone.peers.clear();
+    control.status = Some(alone);
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync: No devices");
+}
+
+#[test]
+fn should_show_a_neutral_pill_when_another_process_runs_the_engine_and_no_status_is_readable() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    control.start = StartOutcome::HandledElsewhere;
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync: other app");
+    assert!(harness.query_by_label("Sync: Syncing…").is_none());
 }
 
 #[test]
@@ -320,7 +362,7 @@ fn should_show_a_syncing_pill_while_a_round_runs() {
     busy.busy = true;
     control.status = Some(busy);
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Syncing…");
+    wait_for_label(&mut harness, "Sync: Syncing…");
 }
 
 #[test]
@@ -450,4 +492,45 @@ fn should_not_ask_for_a_ticket_again_after_turning_sync_off_with_the_qr_section_
     }
     assert_eq!(tickets.load(Ordering::SeqCst), 1);
     assert!(harness.query_by_label("Copy ticket").is_none());
+}
+
+/// The top bar at `width` points with a 60-character vault name and the pill `label` showing.
+fn assert_bar_fits_with_pill(width: f32, label: &str, setup: impl FnOnce(&mut FakeControl)) {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    setup(&mut control);
+    let name = "a-very-long-vault-name-of-sixty-characters-or-so-for-the-bar".to_owned();
+    let (mut harness, _dir) = open_named(control, Settings::default(), &name);
+    harness.set_size(eframe::egui::vec2(width, 600.0));
+    wait_for_label(&mut harness, label);
+    harness.run();
+    common::assert_top_bar_fits(&harness);
+}
+
+#[test]
+fn should_fit_the_top_bar_with_a_long_vault_name_and_every_wide_pill() {
+    for width in [700.0, 760.0, 900.0] {
+        assert_bar_fits_with_pill(width, "Sync error", |c| c.start_error = Some("boom"));
+        assert_bar_fits_with_pill(width, "Sync: Syncing…", |c| {
+            let mut busy = status();
+            busy.busy = true;
+            c.status = Some(busy);
+        });
+        assert_bar_fits_with_pill(width, "Sync: No devices", |c| {
+            let mut alone = status();
+            alone.peers.clear();
+            c.status = Some(alone);
+        });
+    }
+}
+
+#[test]
+fn should_keep_the_pill_name_with_its_context_when_it_is_only_an_icon() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    control.status = Some(status());
+    let (mut harness, _dir) = open_with(control);
+    harness.set_size(eframe::egui::vec2(500.0, 600.0));
+    wait_for_label(&mut harness, "Sync: Synced");
+    harness.get_by_role_and_label(Role::Button, "Sync: Synced");
 }

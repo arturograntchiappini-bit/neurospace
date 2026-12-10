@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
+#[allow(dead_code)] // this file uses only part of the shared helpers
 mod common;
 
 use std::fs;
@@ -521,21 +522,6 @@ fn should_turn_new_note_and_search_into_icons_with_tooltips_below_900_points() {
     harness.get_by_label("Search (Ctrl+O)");
 }
 
-fn bar_rects(harness: &Harness<'static, NeurospaceApp>) -> Vec<(String, egui::Rect)> {
-    let mut rects: Vec<_> = harness
-        .query_all_by_role(Role::Button)
-        .filter(|node| node.rect().center().y < 48.0)
-        .map(|node| {
-            (
-                node.accesskit_node().label().unwrap_or_default(),
-                node.rect(),
-            )
-        })
-        .collect();
-    rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
-    rects
-}
-
 fn harness_at_zoom(zoom: f32, size: egui::Vec2) -> Harness<'static, NeurospaceApp> {
     let scratch = tempfile::tempdir().unwrap();
     let vault = make_vault(scratch.path());
@@ -556,19 +542,7 @@ fn harness_at_zoom(zoom: f32, size: egui::Vec2) -> Harness<'static, NeurospaceAp
 }
 
 fn assert_bar_fits(zoom: f32, size: egui::Vec2) {
-    let harness = harness_at_zoom(zoom, size);
-    let width = harness.ctx.content_rect().width();
-    let rects = bar_rects(&harness);
-    assert!(rects.len() >= 8, "{rects:?}");
-    for (name, rect) in &rects {
-        let inside = rect.left() >= 0.0 && rect.right() <= width;
-        assert!(inside, "{name} outside {width}: {rect:?}");
-    }
-    for pair in rects.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
-        let apart = a.1.right() <= b.1.left() + 0.5;
-        assert!(apart, "{} overlaps {}: {rects:?}", a.0, b.0);
-    }
+    common::assert_top_bar_fits(&harness_at_zoom(zoom, size));
 }
 
 #[test]
@@ -606,6 +580,52 @@ fn should_tab_through_the_top_bar_in_reading_order() {
     let expected = ["Toggle sidebar", "my-vault", "Edit", "Preview", "Graph"];
     assert_eq!(order[..5], expected, "{order:?}");
     assert_eq!(order[5..7], ["New note", "Search"], "{order:?}");
-    assert!(order[7].starts_with("Sync"), "{order:?}");
+    assert_eq!(order.len(), 9, "{order:?}");
+    assert!(order[7].contains("Sync"), "{order:?}");
     assert_eq!(order[8], "Menu", "{order:?}");
+}
+
+#[test]
+fn should_toggle_the_links_panel_with_ctrl_shift_l() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("OUTGOING LINKS");
+    let keys = Modifiers::COMMAND | Modifiers::SHIFT;
+    harness.key_press_modifiers(keys, Key::L);
+    harness.run();
+    assert!(harness.query_by_label("OUTGOING LINKS").is_none());
+    harness.key_press_modifiers(keys, Key::L);
+    harness.run();
+    harness.get_by_label("OUTGOING LINKS");
+}
+
+#[test]
+fn should_show_the_links_shortcut_in_the_menu_row() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("Menu").click();
+    harness.run();
+    harness.get_by_label_contains("Ctrl+Shift+L");
+}
+
+#[test]
+fn should_tell_vaults_with_the_same_folder_name_apart_by_their_parent() {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let (one, two) = (
+        scratch.path().join("one/notes"),
+        scratch.path().join("two/notes"),
+    );
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = recent_options(&dir, vec![vault.clone(), one.clone(), two.clone()]);
+    options.vault = Some(vault);
+    let mut harness = harness_from(options);
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    harness.get_by_label("my-vault").click();
+    harness.run();
+    harness.get_by_label_contains(&one.parent().unwrap().display().to_string());
+    harness.get_by_label_contains(&two.parent().unwrap().display().to_string());
 }
