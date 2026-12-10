@@ -132,6 +132,13 @@ fn tree_row<'a>(
     rows.min_by_key(|node| node.rect().left() as i32).unwrap()
 }
 
+fn toggle_links_panel(harness: &mut Harness<'static, NeurospaceApp>) {
+    click_label(harness, "Menu");
+    click_label(harness, "Links panel");
+    harness.key_press(Key::Escape);
+    harness.run();
+}
+
 #[test]
 fn should_complete_note_lifecycle_through_the_ui() {
     let mut f = fixture(&[]);
@@ -146,7 +153,7 @@ fn should_complete_note_lifecycle_through_the_ui() {
         &mut f.harness,
     );
 
-    click_label(&mut f.harness, "Toggle inspector");
+    toggle_links_panel(&mut f.harness);
     press_command(&mut f.harness, Key::E);
     click_label(&mut f.harness, "second");
     assert!(f.vault.join("second.md").is_file());
@@ -282,7 +289,7 @@ fn fixture_with_fake_sync(stopped: &Arc<AtomicBool>) -> Fixture {
 #[test]
 fn should_open_sync_window() {
     let mut f = fixture_with_fake_sync(&Arc::new(AtomicBool::new(false)));
-    f.harness.get_by_label("Sync").click();
+    f.harness.get_by_label("Sync off").click();
     f.harness.run();
     f.harness.get_by_label("Sync is off");
     f.harness.get_by_label("Create invite code");
@@ -352,9 +359,20 @@ fn should_stop_sync_engine_on_exit() {
     assert!(stopped.load(Ordering::SeqCst), "the engine was not stopped");
 }
 
+/// Opens the vault switcher (named after the open vault's folder) and picks «Open another vault…».
 fn leave_vault(harness: &mut Harness<'static, NeurospaceApp>) {
-    click_label(harness, "Menu");
-    click_label(harness, "Open another vault");
+    let root = harness
+        .state()
+        .workspace()
+        .unwrap()
+        .vault()
+        .root()
+        .to_path_buf();
+    let name = root.file_name().unwrap().to_string_lossy().into_owned();
+    harness.get_by_label(&name).click();
+    harness.run();
+    harness.get_by_label("Open another vault…").click();
+    harness.run();
 }
 
 #[test]

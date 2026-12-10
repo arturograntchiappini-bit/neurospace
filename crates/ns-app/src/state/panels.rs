@@ -15,6 +15,28 @@ pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 /// The most ignored files the status strip lists; the rest are counted.
 pub const MAX_IGNORED_LISTED: usize = 20;
 
+/// Which of the three views of the top bar's segmented control is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    /// The note as text.
+    Edit,
+    /// The note rendered.
+    Preview,
+    /// The link graph.
+    Graph,
+}
+
+impl ViewMode {
+    /// The view for these flags: the graph hides the note, whichever way it is shown.
+    pub fn current(preview: bool, graph: bool) -> ViewMode {
+        match (graph, preview) {
+            (true, _) => ViewMode::Graph,
+            (false, true) => ViewMode::Preview,
+            (false, false) => ViewMode::Edit,
+        }
+    }
+}
+
 /// What the user asked for in a side panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoteAction {
@@ -334,6 +356,13 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn should_show_the_graph_over_the_note_view() {
+        assert_eq!(ViewMode::current(false, false), ViewMode::Edit);
+        assert_eq!(ViewMode::current(true, false), ViewMode::Preview);
+        assert_eq!(ViewMode::current(true, true), ViewMode::Graph);
+    }
 
     fn p(raw: &str) -> NotePath {
         NotePath::parse(raw).unwrap()

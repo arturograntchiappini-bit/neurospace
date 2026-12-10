@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use eframe::App;
-use eframe::egui::{Key, Modifiers, Role, Theme, Visuals, vec2};
+use eframe::egui::{self, Key, Modifiers, Role, Theme, Visuals, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ns_app::app::{AppOptions, NeurospaceApp};
 use ns_app::state::settings::Settings;
 use ns_app::ui::theme::{self, Material};
@@ -207,14 +207,29 @@ fn should_hide_and_show_left_panel_with_sidebar_toggle() {
 
 #[test]
 fn should_hide_and_show_right_panel_with_inspector_toggle() {
-    toggle_hides_and_shows("Toggle inspector", "OUTGOING LINKS");
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("OUTGOING LINKS");
+    for _ in 0..2 {
+        harness.get_by_label("Menu").click();
+        harness.run();
+        harness.get_by_label("Links panel").click();
+        harness.run();
+        harness.key_press(Key::Escape);
+        harness.run();
+    }
+    harness.get_by_label("OUTGOING LINKS");
+    harness.get_by_label("Menu").click();
+    harness.run();
+    harness.get_by_label("Links panel").click();
+    harness.run();
+    assert!(harness.query_by_label("OUTGOING LINKS").is_none());
 }
 
 #[test]
 fn should_open_new_note_dialog_from_top_bar_button() {
     let (mut harness, _dir, _scratch) = open_vault_harness();
     assert!(harness.query_by_label("Note name").is_none());
-    harness.get_by_label("New").click();
+    harness.get_by_label("New note").click();
     harness.run();
     harness.get_by_label("Note name");
 }
@@ -421,4 +436,176 @@ fn should_clear_last_vault_when_the_forgotten_vault_was_the_last_one() {
     harness.run();
     let saved = Settings::load(&dir.path().join("app.json")).0;
     assert_eq!(saved.last_vault, None);
+}
+
+// ---- grouped top bar (spec 5.3) ----
+
+fn is_selected(node: &egui_kittest::Node<'_>) -> bool {
+    node.accesskit_node().data().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn should_show_the_current_view_and_switch_it_from_the_segmented_control() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    assert!(is_selected(&harness.get_by_label("Edit")));
+    harness.get_by_label("Preview").click();
+    harness.run();
+    assert!(harness.state().is_previewing() && !harness.state().graph_shown());
+    assert!(is_selected(&harness.get_by_label("Preview")));
+    harness.get_by_label("Graph").click();
+    harness.run();
+    assert!(harness.state().graph_shown());
+    assert!(is_selected(&harness.get_by_label("Graph")));
+    assert!(!is_selected(&harness.get_by_label("Preview")));
+    harness.get_by_label("Edit").click();
+    harness.run();
+    assert!(!harness.state().graph_shown() && !harness.state().is_previewing());
+    assert!(is_selected(&harness.get_by_label("Edit")));
+}
+
+#[test]
+fn should_list_recent_vaults_and_offer_to_open_another_in_the_vault_switcher() {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let other = scratch.path().join("other-vault");
+    fs::create_dir_all(&other).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = recent_options(&dir, vec![vault.clone(), other.clone()]);
+    options.vault = Some(vault);
+    let mut harness = harness_from(options);
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    harness.get_by_label("my-vault").click();
+    harness.run();
+    harness.get_by_label("Open another vault…");
+    harness.get_by_label("other-vault").click();
+    run_until(&mut harness, "other vault", |app| {
+        app.workspace()
+            .is_some_and(|w| w.vault().root().ends_with("other-vault"))
+    });
+}
+
+#[test]
+fn should_open_the_welcome_screen_from_open_another_vault() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("my-vault").click();
+    harness.run();
+    harness.get_by_label("Open another vault…").click();
+    harness.run();
+    assert_eq!(harness.state().screen_name(), "welcome");
+}
+
+fn bar_widths(harness: &Harness<'static, NeurospaceApp>) -> (f32, f32) {
+    let width = |label| harness.get_by_label(label).rect().width();
+    (width("New note"), width("Search"))
+}
+
+#[test]
+fn should_turn_new_note_and_search_into_icons_with_tooltips_below_900_points() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    let wide = bar_widths(&harness);
+    harness.set_size(vec2(880.0, 600.0));
+    harness.run();
+    let narrow = bar_widths(&harness);
+    assert!(
+        narrow.0 < wide.0 && narrow.1 < wide.1,
+        "{wide:?} {narrow:?}"
+    );
+    harness.get_by_label("New note").hover();
+    harness.run();
+    harness.get_by_label("New note (Ctrl+N)");
+    harness.get_by_label("Search").hover();
+    harness.run();
+    harness.get_by_label("Search (Ctrl+O)");
+}
+
+fn bar_rects(harness: &Harness<'static, NeurospaceApp>) -> Vec<(String, egui::Rect)> {
+    let mut rects: Vec<_> = harness
+        .query_all_by_role(Role::Button)
+        .filter(|node| node.rect().center().y < 48.0)
+        .map(|node| {
+            (
+                node.accesskit_node().label().unwrap_or_default(),
+                node.rect(),
+            )
+        })
+        .collect();
+    rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+    rects
+}
+
+fn harness_at_zoom(zoom: f32, size: egui::Vec2) -> Harness<'static, NeurospaceApp> {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = recent_options(&dir, vec![]);
+    let mut settings = Settings::load(&options.settings_path).0;
+    settings.zoom = zoom;
+    settings.save(&options.settings_path).unwrap();
+    options.vault = Some(vault);
+    let mut harness = harness_from(options);
+    harness.set_size(size);
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    harness.run();
+    harness
+}
+
+fn assert_bar_fits(zoom: f32, size: egui::Vec2) {
+    let harness = harness_at_zoom(zoom, size);
+    let width = harness.ctx.content_rect().width();
+    let rects = bar_rects(&harness);
+    assert!(rects.len() >= 8, "{rects:?}");
+    for (name, rect) in &rects {
+        let inside = rect.left() >= 0.0 && rect.right() <= width;
+        assert!(inside, "{name} outside {width}: {rect:?}");
+    }
+    for pair in rects.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let apart = a.1.right() <= b.1.left() + 0.5;
+        assert!(apart, "{} overlaps {}: {rects:?}", a.0, b.0);
+    }
+}
+
+#[test]
+fn should_not_overflow_the_top_bar_at_the_minimum_window_size() {
+    assert_bar_fits(1.0, vec2(720.0, 480.0));
+}
+
+#[test]
+fn should_not_overlap_top_bar_controls_at_zoom_0_75() {
+    assert_bar_fits(0.75, vec2(720.0, 480.0));
+}
+
+#[test]
+fn should_not_overlap_top_bar_controls_at_zoom_2() {
+    assert_bar_fits(2.0, vec2(720.0, 480.0));
+}
+
+fn focused_bar_button(harness: &Harness<'static, NeurospaceApp>) -> Option<String> {
+    let mut buttons = harness.query_all_by_role(Role::Button);
+    let focused = buttons.find(|node| node.is_focused())?;
+    focused.accesskit_node().label()
+}
+
+#[test]
+fn should_tab_through_the_top_bar_in_reading_order() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("Toggle sidebar").focus();
+    harness.run();
+    let mut order = vec![focused_bar_button(&harness).unwrap()];
+    for _ in 0..8 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        order.extend(focused_bar_button(&harness));
+    }
+    let expected = ["Toggle sidebar", "my-vault", "Edit", "Preview", "Graph"];
+    assert_eq!(order[..5], expected, "{order:?}");
+    assert_eq!(order[5..7], ["New note", "Search"], "{order:?}");
+    assert!(order[7].starts_with("Sync"), "{order:?}");
+    assert_eq!(order[8], "Menu", "{order:?}");
 }

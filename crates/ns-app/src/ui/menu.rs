@@ -3,21 +3,26 @@
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Ui};
 
 use crate::state::settings::{Settings, ThemeChoice, ZOOM_STEP};
+use crate::ui::theme::{self, TypeScale, glyphs};
+use crate::ui::top_bar;
 
 /// What the user did in the menu this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MenuOutcome {
     /// A setting changed and must be saved.
     pub settings_changed: bool,
-    /// «Open another vault» was chosen.
-    pub open_another_vault: bool,
 }
 
-/// Draws the «Menu» button and, while open, its menu.
-pub fn menu_button(ui: &mut Ui, settings: &mut Settings) -> MenuOutcome {
+/// Draws the «…» button and, while open, its menu.
+pub fn menu_button(ui: &mut Ui, settings: &mut Settings, links_panel: &mut bool) -> MenuOutcome {
     let mut outcome = MenuOutcome::default();
-    let button = ui.menu_button("···", |ui| outcome = menu_items(ui, settings));
-    button.response.accessible_name("Menu");
+    let icon = theme::icon(ui, glyphs::MORE, TypeScale::ICON);
+    let button = ui.menu_button(icon, |ui| {
+        outcome = menu_items(ui, settings);
+        ui.add_space(4.0);
+        ui.checkbox(links_panel, "Links panel");
+    });
+    top_bar::named(button.response, "Menu", None);
     outcome
 }
 
@@ -40,11 +45,6 @@ fn menu_items(ui: &mut Ui, settings: &mut Settings) -> MenuOutcome {
     outcome.settings_changed |= motion.changed();
     ui.add_space(4.0);
     outcome.settings_changed |= text_size_items(ui, settings);
-    ui.add_space(4.0);
-    if ui.button("Open another vault").clicked() {
-        outcome.open_another_vault = true;
-        ui.close();
-    }
     outcome
 }
 

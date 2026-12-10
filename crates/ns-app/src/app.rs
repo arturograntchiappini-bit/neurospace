@@ -15,6 +15,7 @@ use raw_window_handle::HasWindowHandle;
 use crate::log;
 use crate::platform;
 use crate::state::join_flow;
+use crate::state::panels::ViewMode;
 use crate::state::sync_panel::SyncControl;
 use crate::state::welcome::WelcomeForm;
 use crate::state::{
@@ -29,6 +30,7 @@ use crate::ui::logo::Logo;
 use crate::ui::menu::{self, MenuOutcome};
 use crate::ui::shell::{self, Sidebars, Strip, TopBar, TopBarOutcome};
 use crate::ui::theme::{self, Material, Palette};
+use crate::ui::top_bar::VaultChoice;
 use crate::ui::welcome::{self, WelcomeAction, WelcomeInputs};
 use crate::ui::{dialogs, inspector, quick_open, sidebar};
 
@@ -469,17 +471,14 @@ impl NeurospaceApp {
             return;
         };
         let bar = TopBar {
-            vault_name: &name,
+            vault: (&name, workspace.vault().root()),
             sidebars: &mut self.view.sidebars,
             settings: &mut self.settings,
-            preview: self.view.editor.preview,
+            mode: ViewMode::current(self.view.editor.preview, self.view.graph),
+            sync: &self.sync.panel.pill(),
         };
         let bar_outcome = shell::top_bar(ui, palette, bar);
-        let strip = Strip {
-            workspace,
-            sync_summary: &self.sync.panel.summary(),
-        };
-        let strip_opens_sync = shell::status_strip(ui, palette, &mut self.notices, strip);
+        shell::status_strip(ui, palette, &mut self.notices, Strip { workspace });
         let side = show_panels(ui, palette, workspace, &mut self.view);
         let centre = shell::document_area(ui, palette, |ui| {
             show_centre(ui, palette, workspace, &mut self.view)
@@ -488,7 +487,7 @@ impl NeurospaceApp {
         self.view.graph &= !created;
         let found = quick_open::show(ui.ctx(), palette, &mut self.view.quick_open, workspace);
         let from_graph = self.view.graph && side.is_none() && centre.is_some();
-        self.show_sync_window(ui.ctx(), palette, strip_opens_sync);
+        self.show_sync_window(ui.ctx(), palette);
         self.run_action(side.or(centre).or(found), from_graph);
         self.schedule_autosave(ui.ctx());
         self.apply_bar(bar_outcome);
@@ -510,8 +509,7 @@ impl NeurospaceApp {
     }
 
     /// Opens the sync window when `opened` and draws it while it is open.
-    fn show_sync_window(&mut self, ctx: &Context, palette: &Palette, opened: bool) {
-        self.sync.window_open |= opened;
+    fn show_sync_window(&mut self, ctx: &Context, palette: &Palette) {
         let motion = self.settings.reduce_motion;
         self.sync.show_window(ctx, palette, motion);
     }
@@ -674,10 +672,33 @@ impl NeurospaceApp {
         if outcome.quick_open {
             self.open_quick_open();
         }
-        self.view.editor.preview ^= outcome.toggle_preview;
-        self.view.graph ^= outcome.toggle_graph;
+        self.show_view(outcome.set_view);
         self.sync.window_open |= outcome.open_sync;
         self.apply_menu(outcome.menu);
+        self.apply_vault_choice(outcome.vault);
+    }
+
+    /// Shows `mode` if one was chosen; Preview and Edit also leave the graph.
+    fn show_view(&mut self, mode: Option<ViewMode>) {
+        let Some(mode) = mode else {
+            return;
+        };
+        self.view.graph = mode == ViewMode::Graph;
+        if mode != ViewMode::Graph {
+            self.view.editor.preview = mode == ViewMode::Preview;
+        }
+    }
+
+    fn apply_vault_choice(&mut self, choice: Option<VaultChoice>) {
+        match choice {
+            Some(VaultChoice::Recent(path)) => {
+                if self.flush_for_leaving() {
+                    self.open_vault(path);
+                }
+            }
+            Some(VaultChoice::Another) => self.leave_vault(),
+            None => {}
+        }
     }
 
     fn open_new_note_dialog(&mut self) {
@@ -723,16 +744,22 @@ impl NeurospaceApp {
         if outcome.settings_changed {
             self.save_settings();
         }
-        if outcome.open_another_vault {
-            self.leave_vault();
-        }
+    }
+
+    /// Saves the open note and the settings before leaving the vault; false (with a notice) when
+    /// the text could not be kept.
+    fn flush_for_leaving(&mut self) -> bool {
+        let Err(text) = self.flush() else {
+            return true;
+        };
+        self.notices.post(Notice::error(text), Instant::now());
+        false
     }
 
     /// Closes the vault (after the shared shutdown steps) and returns to the welcome screen.
     /// The engine is asked to stop without waiting: the UI thread never blocks on it.
     fn leave_vault(&mut self) {
-        if let Err(text) = self.flush() {
-            self.notices.post(Notice::error(text), Instant::now());
+        if !self.flush_for_leaving() {
             return;
         }
         self.screen = Screen::Welcome;

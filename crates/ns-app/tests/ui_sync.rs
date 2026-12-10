@@ -167,7 +167,11 @@ fn wait_for_label(harness: &mut Harness<'static, NeurospaceApp>, label: &str) {
 }
 
 fn open_window(harness: &mut Harness<'static, NeurospaceApp>) {
-    harness.get_by_role_and_label(Role::Button, "Sync").click();
+    // The pill is the only button of the top bar that names the sync state.
+    let pill = ["Sync off", "Syncing…", "Offline", "Synced", "Sync error"]
+        .into_iter()
+        .find_map(|label| harness.query_by_role_and_label(Role::Button, label));
+    pill.unwrap().click();
     harness.run();
 }
 
@@ -246,7 +250,7 @@ fn should_show_read_only_status_when_handled_elsewhere() {
     control.start = StartOutcome::HandledElsewhere;
     control.status = Some(status());
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Sync handled by another process");
+    wait_for_label(&mut harness, "Synced");
     open_window(&mut harness);
     wait_for_label(&mut harness, "Relay: https://relay.example");
     harness.get_by_label("Sync is handled by another process (for example `ns sync run`).");
@@ -283,12 +287,49 @@ fn should_offer_turn_sync_off_when_the_engine_failed_to_start() {
 }
 
 #[test]
-fn should_summarise_peers_in_the_status_strip_when_sync_runs() {
+fn should_show_a_synced_pill_with_peers_online_in_its_tooltip_when_sync_runs() {
     let mut control = FakeControl::off();
     control.configured = true;
     control.status = Some(status());
     let (mut harness, _dir) = open_with(control);
-    wait_for_label(&mut harness, "Sync: 1 of 2 peers online");
+    wait_for_label(&mut harness, "Synced");
+    harness.get_by_label("Synced").hover();
+    harness.run();
+    harness.get_by_label("1 of 2 peers online");
+}
+
+#[test]
+fn should_show_an_offline_pill_when_no_peer_is_online() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    let mut offline = status();
+    offline
+        .peers
+        .iter_mut()
+        .for_each(|peer| peer.connected = false);
+    control.status = Some(offline);
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Offline");
+}
+
+#[test]
+fn should_show_a_syncing_pill_while_a_round_runs() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    let mut busy = status();
+    busy.busy = true;
+    control.status = Some(busy);
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Syncing…");
+}
+
+#[test]
+fn should_show_a_sync_error_pill_when_the_engine_fails_to_start() {
+    let mut control = FakeControl::off();
+    control.configured = true;
+    control.start_error = Some("boom");
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync error");
 }
 
 #[test]

@@ -80,7 +80,10 @@ fn open_note_fixture_with(name: &str, extra: &[(&str, &str)]) -> Fixture {
     f.harness.get_by_label(name).click();
     f.harness.run();
     f.harness.get_by_label("Toggle sidebar").click();
-    f.harness.get_by_label("Toggle inspector").click();
+    f.harness.get_by_label("Menu").click();
+    f.harness.run();
+    f.harness.get_by_label("Links panel").click();
+    f.harness.key_press(Key::Escape);
     f.harness.run();
     f
 }
@@ -184,7 +187,7 @@ fn should_toggle_graph_flag_with_ctrl_g() {
     assert!(!f.harness.state().graph_shown());
     press_command(&mut f.harness, Key::G);
     assert!(f.harness.state().graph_shown());
-    f.harness.get_by_label("Graph").click();
+    f.harness.get_by_label("Edit").click();
     f.harness.run();
     assert!(!f.harness.state().graph_shown());
 }
@@ -299,7 +302,7 @@ fn should_close_quick_open_with_escape_without_changing_the_note() {
 #[test]
 fn should_open_quick_open_from_the_top_bar() {
     let mut f = open_fixture();
-    f.harness.get_by_label("Quick open").click();
+    f.harness.get_by_label("Search").click();
     f.harness.run();
     f.harness.get_by_label(QUICK_OPEN_FIELD);
 }
@@ -524,10 +527,20 @@ fn should_tell_the_user_and_reload_when_a_save_finds_the_file_changed() {
     assert_eq!(fs::read_to_string(f.vault.join("a.md")).unwrap(), "theirs");
 }
 
+/// Opens the vault switcher (named after the open vault's folder) and picks «Open another vault…».
 fn choose_open_another_vault(f: &mut Fixture) {
-    f.harness.get_by_label("Menu").click();
+    let root = f
+        .harness
+        .state()
+        .workspace()
+        .unwrap()
+        .vault()
+        .root()
+        .to_path_buf();
+    let name = root.file_name().unwrap().to_string_lossy().into_owned();
+    f.harness.get_by_label(&name).click();
     f.harness.run();
-    f.harness.get_by_label("Open another vault").click();
+    f.harness.get_by_label("Open another vault…").click();
     f.harness.run();
 }
 

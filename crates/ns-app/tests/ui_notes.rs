@@ -55,6 +55,22 @@ fn click_label(harness: &mut Harness<'static, NeurospaceApp>, label: &str) {
     harness.run();
 }
 
+/// Opens the vault switcher (named after the open vault's folder) and picks «Open another vault…».
+fn open_another_vault(harness: &mut Harness<'static, NeurospaceApp>) {
+    let root = harness
+        .state()
+        .workspace()
+        .unwrap()
+        .vault()
+        .root()
+        .to_path_buf();
+    let name = root.file_name().unwrap().to_string_lossy().into_owned();
+    harness.get_by_label(&name).click();
+    harness.run();
+    harness.get_by_label("Open another vault…").click();
+    harness.run();
+}
+
 fn type_into(harness: &mut Harness<'static, NeurospaceApp>, field: &str, text: &str) {
     harness.get_by_label(field).focus();
     harness.run();
@@ -138,8 +154,7 @@ fn should_close_every_folder_when_another_vault_opens() {
     let mut f = open_fixture();
     click_label(&mut f.harness, "sub");
     f.harness.get_by_label("c");
-    click_label(&mut f.harness, "Menu");
-    click_label(&mut f.harness, "Open another vault");
+    open_another_vault(&mut f.harness);
     assert_eq!(f.harness.state().screen_name(), "welcome");
     type_into(
         &mut f.harness,

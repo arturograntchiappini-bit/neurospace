@@ -289,6 +289,32 @@ pub enum SyncState {
     Error(String),
 }
 
+/// The colour of the dot in the sync pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PillTone {
+    /// Synced: green.
+    Success,
+    /// Syncing: amber.
+    Warning,
+    /// Offline: grey.
+    Quiet,
+    /// Error: red.
+    Danger,
+    /// Sync off: no dot.
+    None,
+}
+
+/// The sync pill of the top bar: a state word, its dot and the tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncPill {
+    /// «Synced», «Syncing…», «Offline», «Sync off» or «Sync error».
+    pub label: &'static str,
+    /// Colour of the dot.
+    pub tone: PillTone,
+    /// Peers online, or why there is no sync.
+    pub tooltip: String,
+}
+
 /// The invite code on screen.
 #[derive(Clone, PartialEq, Eq)]
 pub struct InviteView {
@@ -504,18 +530,29 @@ impl SyncPanel {
         });
     }
 
-    /// One line for the status strip.
-    pub fn summary(&self) -> String {
+    /// What the top bar's sync pill shows (spec 5.3).
+    pub fn pill(&self) -> SyncPill {
+        let pill = |label, tone, tooltip: String| SyncPill {
+            label,
+            tone,
+            tooltip,
+        };
         match (&self.state, &self.status) {
-            (SyncState::Off, _) => "Sync off".to_owned(),
-            (SyncState::HandledElsewhere, _) => "Sync handled by another process".to_owned(),
-            (SyncState::Error(_), _) => "Sync error".to_owned(),
-            (SyncState::On, Some(status)) => {
+            (SyncState::Off, _) => pill("Sync off", PillTone::None, "Sync is off".to_owned()),
+            (SyncState::Error(why), _) => {
+                pill("Sync error", PillTone::Danger, format!("Sync error: {why}"))
+            }
+            (SyncState::On | SyncState::HandledElsewhere, Some(status)) => {
                 let online = status.peers.iter().filter(|peer| peer.connected).count();
                 let peers = counted(status.peers.len(), "peer", "peers");
-                format!("Sync: {online} of {peers} online")
+                let tooltip = format!("{online} of {peers} online");
+                match (status.busy, online) {
+                    (true, _) => pill("Syncing…", PillTone::Warning, tooltip),
+                    (false, 0) => pill("Offline", PillTone::Quiet, tooltip),
+                    (false, _) => pill("Synced", PillTone::Success, tooltip),
+                }
             }
-            (SyncState::On | SyncState::Starting, _) => "Sync starting…".to_owned(),
+            _ => pill("Syncing…", PillTone::Warning, "Sync is starting".to_owned()),
         }
     }
 
@@ -776,7 +813,7 @@ mod tests {
         let mut panel = SyncPanel::default();
         apply_next(&mut panel, &worker);
         assert_eq!(panel.state, SyncState::HandledElsewhere);
-        assert_eq!(panel.summary(), "Sync handled by another process");
+        assert_eq!(panel.pill().label, "Syncing…");
     }
 
     #[test]
@@ -842,21 +879,49 @@ mod tests {
     }
 
     #[test]
-    fn should_count_online_peers_in_summary() {
+    fn should_show_synced_with_a_green_dot_when_a_peer_is_online() {
         let mut panel = SyncPanel::default();
         panel.apply(Reply::Started(Ok(StartOutcome::Started)));
         panel.apply(running(&[true, false, true]));
-        assert_eq!(panel.summary(), "Sync: 2 of 3 peers online");
+        let pill = panel.pill();
+        assert_eq!((pill.label, pill.tone), ("Synced", PillTone::Success));
+        assert_eq!(pill.tooltip, "2 of 3 peers online");
     }
 
     #[test]
-    fn should_summarise_every_state_in_words() {
+    fn should_show_offline_with_a_grey_dot_when_no_peer_is_online() {
         let mut panel = SyncPanel::default();
-        assert_eq!(panel.summary(), "Sync starting…");
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        panel.apply(running(&[false]));
+        let pill = panel.pill();
+        assert_eq!((pill.label, pill.tone), ("Offline", PillTone::Quiet));
+        assert_eq!(pill.tooltip, "0 of 1 peer online");
+    }
+
+    #[test]
+    fn should_show_syncing_with_an_amber_dot_while_a_round_runs_or_the_engine_starts() {
+        let mut panel = SyncPanel::default();
+        let starting = panel.pill();
+        assert_eq!(
+            (starting.label, starting.tone),
+            ("Syncing…", PillTone::Warning)
+        );
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        let mut status = status_with_peers(&[true]);
+        status.busy = true;
+        panel.apply(Reply::Status(EngineStatus::Running(status)));
+        assert_eq!(panel.pill().label, "Syncing…");
+    }
+
+    #[test]
+    fn should_show_sync_off_without_a_dot_and_sync_error_with_a_red_one() {
+        let mut panel = SyncPanel::default();
         panel.apply(Reply::NotConfigured);
-        assert_eq!(panel.summary(), "Sync off");
+        let off = panel.pill();
+        assert_eq!((off.label, off.tone), ("Sync off", PillTone::None));
         panel.apply(Reply::Started(Err("boom".into())));
-        assert_eq!(panel.summary(), "Sync error");
+        let error = panel.pill();
+        assert_eq!((error.label, error.tone), ("Sync error", PillTone::Danger));
     }
 
     #[test]
@@ -1061,7 +1126,7 @@ mod tests {
             panel.state,
             SyncState::Error("the engine ended on its own".into())
         );
-        assert_eq!(panel.summary(), "Sync error");
+        assert_eq!(panel.pill().label, "Sync error");
         assert_eq!(panel.status, None);
     }
 
@@ -1084,7 +1149,7 @@ mod tests {
         let mut panel = running_panel();
         panel.apply(running(&[true]));
         panel.apply(Reply::Status(EngineStatus::Unknown));
-        assert_eq!(panel.summary(), "Sync: 1 of 1 peer online");
+        assert_eq!(panel.pill().tooltip, "1 of 1 peer online");
     }
 
     #[test]
