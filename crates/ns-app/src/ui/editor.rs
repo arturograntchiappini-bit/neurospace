@@ -15,8 +15,8 @@ use ns_core::NoteKey;
 use crate::state::markup::{self, SpanKind};
 use crate::state::{NoteAction, Workspace};
 use crate::ui::theme::{
-    EDITOR_COLUMN_MAX, EDITOR_PADDING, Palette, Rgba, TypeScale, bold_family, heading_size,
-    preview_text_styles, writer_bold_family, writer_family,
+    EDITOR_COLUMN_MAX, Palette, Rgba, TypeScale, bold_family, heading_size, preview_text_styles,
+    writer_bold_family, writer_family,
 };
 
 const EDITOR_HINT: &str = "Write your note";
@@ -31,6 +31,7 @@ pub struct EditorState {
     cache: CommonMarkCache,
     /// The note the editor last drew and the id of its `TextEdit`.
     drawn: Option<(NoteKey, Id)>,
+    jobs: JobCache,
 }
 
 /// Draws the open note (or a hint when none is open); returns the link the user followed.
@@ -70,21 +71,23 @@ const NO_NOTE_HINT: &str =
 /// the tree does.
 fn title(ui: &mut Ui, p: &Palette, workspace: &Workspace) -> Option<NoteAction> {
     let path = &workspace.open_note()?.path;
-    let text = RichText::new(path.stem())
+    let name = path.stem();
+    let text = RichText::new(name)
         .font(FontId::new(TypeScale::TITLE, bold_family()))
         .color(p.text_primary.to_color32());
-    let response = ui.add(Label::new(text).truncate().sense(Sense::click()));
+    let label = Label::new(text).truncate().sense(Sense::click());
+    let response = ui.add(label).on_hover_text(name);
     ui.add_space(TypeScale::TITLE / 2.0);
     response
         .double_clicked()
         .then(|| NoteAction::Rename(path.clone()))
 }
 
-/// Runs `add` in a column at most `EDITOR_COLUMN_MAX` wide with `EDITOR_PADDING` kept free on
-/// each side, centred in the space left.
+/// Runs `add` in a column at most `EDITOR_COLUMN_MAX` wide, centred in the space left (the
+/// document surface already pads it by `DOCUMENT_PADDING`).
 fn centred_column<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let space = ui.available_rect_before_wrap();
-    let width = (space.width() - 2.0 * EDITOR_PADDING).clamp(0.0, EDITOR_COLUMN_MAX);
+    let width = space.width().min(EDITOR_COLUMN_MAX);
     let left = space.left() + (space.width() - width) / 2.0;
     let column = Rect::from_min_size(pos2(left, space.top()), vec2(width, space.height()));
     ui.scope_builder(UiBuilder::new().max_rect(column), add)
@@ -105,8 +108,9 @@ fn edit(ui: &mut Ui, p: &Palette, workspace: &mut Workspace, state: &mut EditorS
     let (key, mut text) = (open.path.key(), open.buffer().to_owned());
     let id = Id::unique(("editor", &key, workspace.buffer_generation()));
     let focus = take_focus(ui, state, &key, id);
+    let jobs = &mut state.jobs;
     let mut layouter = |ui: &Ui, buffer: &dyn TextBuffer, wrap_width: f32| {
-        colour(ui, p, buffer.as_str(), wrap_width)
+        colour(ui, jobs.job(buffer.as_str(), p), wrap_width)
     };
     let editor = TextEdit::multiline(&mut text)
         .id(id)
@@ -159,16 +163,58 @@ fn span_format(kind: SpanKind, p: &Palette) -> TextFormat {
     }
 }
 
-/// Lays `text` out span by span with `span_format`.
-fn colour(ui: &Ui, p: &Palette, text: &str, wrap_width: f32) -> Arc<Galley> {
+/// The layout job of the last text drawn: highlighting and building it is the editor's cost per
+/// frame, and it only changes with the text or the palette.
+#[derive(Default)]
+pub struct JobCache {
+    key: Option<(String, Palette)>,
+    job: LayoutJob,
+    /// How many times the job was rebuilt.
+    #[cfg(test)]
+    builds: usize,
+}
+
+impl JobCache {
+    /// The job for `text` in `p`, rebuilt only when either differs from the last call.
+    fn job(&mut self, text: &str, p: &Palette) -> &LayoutJob {
+        let fresh = self
+            .key
+            .as_ref()
+            .is_some_and(|(old, old_p)| old == text && old_p == p);
+        if !fresh {
+            self.job = build_job(text, p);
+            self.key = Some((text.to_owned(), *p));
+            #[cfg(test)]
+            {
+                self.builds += 1;
+            }
+        }
+        &self.job
+    }
+}
+
+/// Builds the job of `text` span by span with `span_format`; formats are made once per kind.
+fn build_job(text: &str, p: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
+    let mut formats: Vec<(SpanKind, TextFormat)> = Vec::new();
     for (range, kind) in markup::highlight(text) {
-        job.append(&text[range], 0.0, span_format(kind, p));
+        let at = formats.iter().position(|(k, _)| *k == kind);
+        let at = at.unwrap_or_else(|| {
+            formats.push((kind, span_format(kind, p)));
+            formats.len() - 1
+        });
+        job.append(&text[range], 0.0, formats[at].1.clone());
     }
     if job.sections.is_empty() {
         // An empty layout has no height, and the caret would be invisible.
         job.append("", 0.0, span_format(SpanKind::Plain, p));
     }
+    job
+}
+
+/// Lays `job` out wrapped at `wrap_width`.
+fn colour(ui: &Ui, job: &LayoutJob, wrap_width: f32) -> Arc<Galley> {
+    let mut job = job.clone();
     job.wrap.max_width = wrap_width;
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
@@ -207,6 +253,39 @@ mod tests {
     use crate::ui::theme::{Material, palette};
 
     #[test]
+    fn should_wrap_a_long_line_at_the_column_width() {
+        let ctx = Context::default();
+        let p = palette(Theme::Light, Material::Opaque);
+        let text = "word ".repeat(600);
+        let mut rows = Vec::new();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let galley = colour(ui, JobCache::default().job(&text, &p), EDITOR_COLUMN_MAX);
+                rows = galley.rows.iter().map(|row| row.rect().width()).collect();
+            });
+        });
+        output.textures_delta.clear();
+        assert!(rows.len() > 1, "one row for a 3000 character line");
+        assert!(
+            rows.iter().all(|&w| w <= EDITOR_COLUMN_MAX + 0.5),
+            "{rows:?}"
+        );
+    }
+
+    #[test]
+    fn should_build_the_layout_job_once_per_text_and_palette() {
+        let light = palette(Theme::Light, Material::Opaque);
+        let dark = palette(Theme::Dark, Material::Opaque);
+        let mut cache = JobCache::default();
+        cache.job("# a\n[[b]]", &light);
+        cache.job("# a\n[[b]]", &light);
+        assert_eq!(cache.builds, 1);
+        cache.job("# a\n[[b]]x", &light);
+        cache.job("# a\n[[b]]x", &dark);
+        assert_eq!(cache.builds, 3);
+    }
+
+    #[test]
     fn should_format_spans_by_kind() {
         let p = palette(Theme::Light, Material::Opaque);
         let of = |kind| span_format(kind, &p);
@@ -229,7 +308,7 @@ mod tests {
         let mut height = 0.0;
         let mut output = ctx.run_ui(Default::default(), |ui| {
             CentralPanel::default().show(ui, |ui| {
-                height = colour(ui, &p, "", 300.0).size().y;
+                height = colour(ui, JobCache::default().job("", &p), 300.0).size().y;
             });
         });
         output.textures_delta.clear();

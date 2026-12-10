@@ -18,8 +18,9 @@ const CHIP_RADIUS: u8 = 8;
 pub const INVITE_CODE_SIZE: f32 = 28.0;
 /// The widest the note's text column grows, in points (spec 5.3).
 pub const EDITOR_COLUMN_MAX: f32 = 720.0;
-/// Space kept free on each side of the note's text column, in points.
-pub const EDITOR_PADDING: f32 = 32.0;
+/// Padding inside the document surface, on every side, in points: the only inset of the note's
+/// text column.
+pub const DOCUMENT_PADDING: i8 = 32;
 
 /// The type scale of spec 5.1, in points at zoom 1.0.
 pub struct TypeScale;
@@ -39,7 +40,7 @@ impl TypeScale {
     pub const H1: f32 = 26.0;
     /// Heading 2 (writer bold family).
     pub const H2: f32 = 21.0;
-    /// Heading 3 (bold family).
+    /// Heading 3 (writer bold family: Quattro has no 600 weight).
     pub const H3: f32 = 18.0;
     /// Code spans and blocks.
     pub const CODE: f32 = 14.5;
@@ -297,19 +298,20 @@ pub fn heading_size(level: u8) -> f32 {
     }
 }
 
-/// The text styles the preview draws with: iA Writer body, JetBrains Mono code. The Markdown
-/// viewer derives heading sizes from the Body and Heading styles (level 1 at 83.5 % of the way
-/// from the one to the other), so Heading is set to put level 1 at `TypeScale::H1`.
+/// The text styles the preview draws with: iA Writer body, JetBrains Mono code, Inter SemiBold
+/// headings. The Markdown viewer draws H1 straight from the Heading style and derives H2 and H3
+/// from the Body and Heading sizes (at 83.5 % and 66.8 % of the way from one to the other).
 ///
-/// shortcut: levels 2 and 3 come out near 24 and 22 pt, not 21 and 18, and headings use the body
-/// face: the viewer offers no per-level size or font; upgrade by rendering headings ourselves.
+/// shortcut: H2 and H3 come out near 24 and 23 pt, not 21 and 18, and below H3 headings use the
+/// body face: the viewer has no per-level size or font; upgrade by rendering headings ourselves.
 pub fn preview_text_styles(style: &mut Style) {
-    const VIEWER_H1_SHARE: f32 = 0.835;
     let body = TypeScale::EDITOR_BODY;
-    let heading = body + (TypeScale::H1 - body) / VIEWER_H1_SHARE;
     let styles = &mut style.text_styles;
     styles.insert(TextStyle::Body, FontId::new(body, writer_family()));
-    styles.insert(TextStyle::Heading, FontId::new(heading, bold_family()));
+    styles.insert(
+        TextStyle::Heading,
+        FontId::new(TypeScale::H1, bold_family()),
+    );
     styles.insert(
         TextStyle::Monospace,
         FontId::new(TypeScale::CODE, FontFamily::Monospace),
@@ -609,9 +611,9 @@ mod tests {
         assert_eq!((body.size, &body.family), (16.0, &writer_family()));
         let code = &style.text_styles[&TextStyle::Monospace];
         assert_eq!((code.size, &code.family), (14.5, &FontFamily::Monospace));
-        let heading = style.text_styles[&TextStyle::Heading].size;
-        let level_one = body.size + (heading - body.size) * 0.835;
-        assert!((level_one - 26.0).abs() < 0.01, "{level_one}");
+        // The viewer draws H1 straight from the Heading style.
+        let heading = &style.text_styles[&TextStyle::Heading];
+        assert_eq!((heading.size, &heading.family), (26.0, &bold_family()));
     }
 
     #[test]

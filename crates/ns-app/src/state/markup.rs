@@ -347,9 +347,15 @@ fn emphasis_spans(
     let mut at = range.start;
     while let Some(open) = line[at..range.end].find("**").map(|o| at + o) {
         let close = line[open + 2..range.end].find("**").map(|c| open + 2 + c);
-        let Some(close) = close.filter(|&c| c > open + 2) else {
+        let Some(close) = close else {
             break;
         };
+        if close == open + 2 {
+            // `****` frames nothing: plain text, then on past it.
+            push_span(spans, base + at..base + close + 2, SpanKind::Plain);
+            at = close + 2;
+            continue;
+        }
         push_span(spans, base + at..base + open, SpanKind::Plain);
         push_span(spans, base + open..base + open + 2, SpanKind::Syntax);
         push_span(spans, base + open + 2..base + close, SpanKind::Strong);
@@ -494,6 +500,15 @@ mod tests {
             ]
         );
         assert_eq!(kinds("a ** b"), [("a ** b", Plain)]);
+        assert_eq!(
+            kinds("**** **b**"),
+            [
+                ("**** ", Plain),
+                ("**", Syntax),
+                ("b", Strong),
+                ("**", Syntax)
+            ]
+        );
     }
 
     #[test]

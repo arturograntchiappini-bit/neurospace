@@ -19,6 +19,9 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard", "links", "accesskit"] }
+# Turns on the bundled monochrome emoji fallback fonts (NotoEmoji, emoji-icon-font) for every
+# family, so an emoji in a note name draws instead of tofu.
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
 # Pinned exactly: `state::markup::PREVIEW_OPTIONS` must list the pulldown-cmark options this exact
 # renderer enables. Keep the egui_extras `image`, `file` and `http` features off: they would fetch
 # images and files for a note, and the preview must never touch the network or the disk.

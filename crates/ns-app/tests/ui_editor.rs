@@ -678,20 +678,22 @@ fn should_centre_the_editor_in_a_720_wide_column() {
 }
 
 #[test]
-fn should_keep_32_points_of_padding_in_a_narrow_window() {
+fn should_inset_the_column_by_exactly_the_document_padding() {
     let mut f = open_note_fixture("a");
-    let mut widths = Vec::new();
-    for window in [600.0, 500.0] {
-        f.harness.set_size(eframe::egui::vec2(window, 800.0));
-        f.harness.run();
-        let rect = editor_rect(&f);
-        assert!(
-            rect.left() >= 32.0 && window - rect.right() >= 32.0,
-            "{rect:?}"
-        );
-        widths.push(rect.width());
-    }
-    assert!((widths[0] - widths[1] - 100.0).abs() < 1.0, "{widths:?}");
+    f.harness.set_size(eframe::egui::vec2(600.0, 800.0));
+    f.harness.run();
+    let rect = editor_rect(&f);
+    // 8 pt window margin and 8 pt gutter, then the single 32 pt document padding.
+    let inset = 8.0 + 8.0 + 32.0;
+    assert!((rect.left() - inset).abs() < 1.0, "{rect:?}");
+    assert!((600.0 - rect.right() - inset).abs() < 1.0, "{rect:?}");
+}
+
+#[test]
+fn should_keep_a_very_long_line_inside_the_column() {
+    let line = "word ".repeat(600);
+    let f = open_note_fixture_with("long", &[("long.md", line.as_str())]);
+    assert!(editor_rect(&f).width() <= 721.0);
 }
 
 #[test]
@@ -726,7 +728,7 @@ fn should_start_rename_when_the_title_is_double_clicked() {
 
 #[test]
 fn should_ellipsise_a_200_character_name_on_one_line() {
-    let name = format!("{}{}", "n".repeat(190), "🧠".repeat(10));
+    let name = format!("{}{}", "n".repeat(190), "😀".repeat(10));
     assert_eq!(name.chars().count(), 200);
     let file = format!("{name}.md");
     let f = open_note_fixture_with(&name, &[(file.as_str(), "text")]);

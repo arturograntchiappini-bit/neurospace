@@ -4027,6 +4027,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "eframe",
+ "egui",
  "egui_commonmark",
  "egui_kittest",
  "ns-core",

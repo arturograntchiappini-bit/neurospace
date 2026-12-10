@@ -13,7 +13,7 @@ use crate::state::settings::Settings;
 use crate::state::sync_panel::SyncPill;
 use crate::state::{Workspace, panels};
 use crate::ui::menu::{self, MenuOutcome};
-use crate::ui::theme::{self, GUTTER, Palette, glyphs};
+use crate::ui::theme::{self, DOCUMENT_PADDING, GUTTER, Palette, glyphs};
 use crate::ui::top_bar::{self, Density, VaultChoice};
 
 /// Space between top bar controls when every one of them is an icon.
@@ -23,7 +23,6 @@ const SIDE_PANEL_MAX_FRACTION: f32 = 0.3;
 const GAP: i8 = GUTTER as i8;
 const PADDING_X: i8 = 12;
 const PADDING_Y: i8 = 8;
-const DOCUMENT_PADDING: i8 = 32;
 const LEFT_PANEL_WIDTH: f32 = 240.0;
 const LEFT_PANEL_MIN: f32 = 180.0;
 const RIGHT_PANEL_WIDTH: f32 = 260.0;

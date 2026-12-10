@@ -1,6 +1,6 @@
 # Embedded fonts
 
-Every file is embedded in the binary by `src/ui/theme.rs` (the only place that names them). Each font has its licence next to it as `*-LICENSE.txt`; the release archives ship every `*LICENSE*.txt`.
+Every file but the two emoji fonts is embedded in the binary by `src/ui/theme.rs` (the only place that names them); the emoji fonts come with egui's `monochrome_emoji_fonts` feature (about 0.74 MB) and only their licences are kept here. Each font has its licence next to it as `*-LICENSE.txt`; the release archives ship every `*LICENSE*.txt`.
 
 | File | Use | Upstream | Licence | SHA-256 of the file in this folder |
 |---|---|---|---|---|
@@ -11,6 +11,8 @@ Every file is embedded in the binary by `src/ui/theme.rs` (the only place that n
 | `iAWriterQuattroS-Bold.ttf` | editor and preview bold | same | OFL 1.1 | `40dbb1ffed472cdc96a0133073bc777a40782883678b80dfd31677d5963b72b9` |
 | `JetBrainsMono-Regular.ttf` | code, monospace | JetBrains/JetBrainsMono v2.304, `fonts/ttf/` of `JetBrainsMono-2.304.zip` | OFL 1.1 (`JetBrainsMono-LICENSE.txt`) | `a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f` |
 | `lucide.ttf` | icons (subset, see below) | lucide-icons/lucide 1.89.0, `lucide-font/lucide.ttf` of `lucide-font-1.89.0.zip` | ISC (`Lucide-LICENSE.txt`) | `0e7de745e4e6e6bcb6a0d9d421dd982a83a57f0c8969a64348ea18dad31e2813` |
+| `NotoEmoji-Regular.ttf` | emoji fallback (monochrome) in every family | bundled by egui's `monochrome_emoji_fonts` feature (crate `epaint_default_fonts` 0.37.0, not copied here) | OFL 1.1 (`NotoEmoji-LICENSE.txt`) | `415dc6290378574135b64c808dc640c1df7531973290c4970c51fdeb849cb0c5` |
+| `emoji-icon-font.ttf` | emoji fallback, more symbols | same crate (jslegers/emoji-icon-font) | MIT (`EmojiIconFont-LICENSE.txt`) | `f426bec371f484646d002717e2c555a95cd5145e635d83a48bbef83f3abf18ca` |
 
 Download URLs:
 

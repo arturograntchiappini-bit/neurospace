@@ -22,8 +22,6 @@ pub fn harness_for(app: NeurospaceApp) -> Harness<'static, NeurospaceApp> {
     // The app prepared its own context when it was made; the harness renders with another one.
     Harness::builder()
         .with_size([1200.0, 800.0])
-        // Production draws tofu for a character no font has (an emoji in a note name).
-        .allow_missing_glyphs()
         .with_context_setup(prepare_context)
         .build_ui_state(|ui, app: &mut NeurospaceApp| app.show(ui), app)
 }
