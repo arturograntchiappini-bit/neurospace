@@ -53,6 +53,11 @@ fn contents(ui: &mut Ui, p: &Palette, dialog: &mut NoteDialog) -> Option<Choice>
         let text = RichText::new(format!("In {folder}")).color(p.text_secondary.to_color32());
         ui.label(text);
     }
+    if dialog.kind == DialogKind::NewFolder {
+        let note = "Folders exist through the notes inside them, so this also creates \
+                    an empty note called Untitled in the new folder.";
+        ui.label(RichText::new(note).color(p.text_secondary.to_color32()));
+    }
     let entered = name_field(ui, dialog);
     if let Some(error) = &dialog.error {
         ui.label(RichText::new(error).color(p.text_secondary.to_color32()));

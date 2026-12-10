@@ -17,6 +17,8 @@ pub enum RowKind {
         name: String,
         /// True when the user opened it.
         expanded: bool,
+        /// Notes in it and below it.
+        notes: usize,
     },
     /// A note.
     Note(NotePath),
@@ -45,6 +47,7 @@ fn push_level(folder: &Folder, expanded: &BTreeSet<String>, depth: usize, rows: 
             path: child.path.clone(),
             name: child.name.clone(),
             expanded: open,
+            notes: child.note_count,
         };
         rows.push(TreeRow { depth, kind });
         if open {
@@ -81,6 +84,23 @@ mod tests {
                 RowKind::Note(note) => format!("{}{note}", row.depth),
             })
             .collect()
+    }
+
+    fn counts(rows: &[TreeRow]) -> Vec<usize> {
+        rows.iter()
+            .filter_map(|row| match &row.kind {
+                RowKind::Folder { notes, .. } => Some(*notes),
+                RowKind::Note(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_count_the_notes_below_a_folder_recursively() {
+        let tree = tree(&["a/x.md", "a/b/y.md", "a/b/c/z.md", "d/w.md", "top.md"]);
+        let rows = visible_rows(&tree, &open(&["a", "a/b"]));
+        assert_eq!(counts(&rows), [3, 2, 1, 1]);
+        assert_eq!(counts(&visible_rows(&tree, &BTreeSet::new())), [3, 1]);
     }
 
     #[test]

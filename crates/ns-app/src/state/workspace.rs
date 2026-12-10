@@ -18,6 +18,8 @@ pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
 pub const QUICK_OPEN_LIMIT: usize = 50;
 
 const CONFLICT_NAME_ATTEMPTS: usize = 5;
+/// How many `Untitled (n).md` names `create_folder` tries before giving up.
+const UNTITLED_ATTEMPTS: usize = 1000;
 const RECOVERED_STEM_CHARS: usize = 50;
 
 /// What `Workspace::apply_delta` did with a scan.
@@ -277,6 +279,32 @@ impl Workspace {
             Some(folder) => self.create_at(&format!("{folder}/{file}")),
             None => self.create_at(&file),
         }
+    }
+
+    /// Creates the folder `name` by creating `<name>/Untitled.md` in it, and opens that note:
+    /// folders exist only through their notes. When the folder already has an `Untitled.md` the
+    /// note is `Untitled (2).md`, `Untitled (3).md`, ...
+    ///
+    /// # Errors
+    /// `InvalidInput` for a blank name, `InvalidPath` for a name the path rules refuse, or what
+    /// `create` returns.
+    pub fn create_folder(&mut self, name: &str) -> Result<NotePath> {
+        let folder = name.trim().trim_matches('/');
+        if folder.is_empty() {
+            return Err(CoreError::InvalidInput("a folder needs a name".into()));
+        }
+        let mut taken = CoreError::AlreadyExists(format!("{folder}/Untitled.md"));
+        for number in 1..=UNTITLED_ATTEMPTS {
+            let file = match number {
+                1 => "Untitled".to_owned(),
+                n => format!("Untitled ({n})"),
+            };
+            match self.create(&file, Some(folder)) {
+                Err(error @ CoreError::AlreadyExists(_)) => taken = error,
+                done => return done,
+            }
+        }
+        Err(taken)
     }
 
     fn create_at(&mut self, path: &str) -> Result<NotePath> {
@@ -1007,6 +1035,32 @@ mod tests {
         assert_eq!(on_disk(&dir, "projects/Idea.md"), "");
         assert_eq!(ws.tree().folders[0].notes, [created]);
         assert_eq!(ws.create("Top.MD", None).unwrap(), p("Top.MD"));
+    }
+
+    #[test]
+    fn should_create_folder_as_untitled_note_and_select_it() {
+        let (dir, mut ws) = workspace(&[("a.md", "x")]);
+        let created = ws.create_folder("ideas").unwrap();
+        assert_eq!(created.as_str(), "ideas/Untitled.md");
+        assert!(dir.path().join("ideas/Untitled.md").is_file());
+        assert_eq!(ws.open_note().unwrap().path, created);
+    }
+
+    #[test]
+    fn should_number_the_untitled_note_when_the_folder_already_has_one() {
+        let (dir, mut ws) = workspace(&[("ideas/Untitled.md", "keep")]);
+        let created = ws.create_folder("ideas").unwrap();
+        assert_eq!(created.as_str(), "ideas/Untitled (2).md");
+        assert_eq!(on_disk(&dir, "ideas/Untitled.md"), "keep");
+    }
+
+    #[test]
+    fn should_refuse_a_folder_name_the_path_rules_refuse() {
+        let (dir, mut ws) = workspace(&[("a.md", "x")]);
+        for name in ["", "  ", "../out", "a/../../out", ".neurospace"] {
+            assert!(ws.create_folder(name).is_err(), "{name:?}");
+        }
+        assert!(!dir.path().join("../out").exists());
     }
 
     #[test]

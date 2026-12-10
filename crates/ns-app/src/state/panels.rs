@@ -52,6 +52,10 @@ pub enum NoteAction {
     Delete(NotePath),
     /// Ask for the name of a new note in this folder.
     NewIn(String),
+    /// Ask for the name of a new note in the vault root.
+    NewNote,
+    /// Ask for the name of a new folder.
+    NewFolder,
     /// Tell the user this, and do nothing else.
     Inform(String),
 }
@@ -78,6 +82,8 @@ impl NoteAction {
             },
             NoteAction::Rename(path) => open_dialog(dialog, NoteDialog::rename(path)),
             NoteAction::NewIn(folder) => open_dialog(dialog, NoteDialog::new_note(Some(folder))),
+            NoteAction::NewNote => open_dialog(dialog, NoteDialog::new_note(None)),
+            NoteAction::NewFolder => open_dialog(dialog, NoteDialog::new_folder()),
             NoteAction::Inform(text) => Some(Notice::info(text)),
         }
     }
@@ -246,6 +252,8 @@ pub enum DialogKind {
     NewNote(Option<String>),
     /// Move this note to the typed path.
     Rename(NotePath),
+    /// Create `<typed name>/Untitled.md`.
+    NewFolder,
 }
 
 /// The «New note» or «Rename note» dialog.
@@ -265,6 +273,11 @@ impl NoteDialog {
     /// A dialog that creates a note in `folder` (the vault root when `None`).
     pub fn new_note(folder: Option<String>) -> NoteDialog {
         NoteDialog::with(DialogKind::NewNote(folder), String::new())
+    }
+
+    /// A dialog that creates a folder, by creating a note in it.
+    pub fn new_folder() -> NoteDialog {
+        NoteDialog::with(DialogKind::NewFolder, String::new())
     }
 
     /// A dialog that renames `from`, prefilled with its current path.
@@ -287,6 +300,7 @@ impl NoteDialog {
         match self.kind {
             DialogKind::NewNote(_) => "New note",
             DialogKind::Rename(_) => "Rename note",
+            DialogKind::NewFolder => "New folder",
         }
     }
 
@@ -295,13 +309,14 @@ impl NoteDialog {
         match self.kind {
             DialogKind::NewNote(_) => "Note name",
             DialogKind::Rename(_) => "New name",
+            DialogKind::NewFolder => "Folder name",
         }
     }
 
     /// The text of the confirm button.
     pub fn confirm_label(&self) -> &'static str {
         match self.kind {
-            DialogKind::NewNote(_) => "Create",
+            DialogKind::NewNote(_) | DialogKind::NewFolder => "Create",
             DialogKind::Rename(_) => "Rename",
         }
     }
@@ -312,6 +327,7 @@ impl NoteDialog {
         let done = match &self.kind {
             DialogKind::NewNote(folder) => workspace.create(&self.name, folder.as_deref()),
             DialogKind::Rename(from) => workspace.rename(from, &self.name),
+            DialogKind::NewFolder => workspace.create_folder(&self.name),
         };
         self.error = done.as_ref().err().map(ToString::to_string);
         // Enter took the focus off the field: take it back so the name can be retyped at once.

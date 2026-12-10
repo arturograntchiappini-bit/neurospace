@@ -16,6 +16,10 @@ pub const RADIUS: u8 = 12;
 const CHIP_RADIUS: u8 = 8;
 /// Side of a square top bar button, in points.
 pub const BAR_BUTTON: f32 = 28.0;
+/// Height of a row of the file tree.
+pub const TREE_ROW: f32 = 28.0;
+/// Corner radius of a file tree row's hover and selection fill.
+pub const TREE_ROW_RADIUS: u8 = 8;
 /// Height of a segment of the view control and of the sync pill, in points.
 pub const BAR_SEGMENT: f32 = 24.0;
 /// Diameter of the sync pill's dot, in points.

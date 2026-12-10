@@ -203,7 +203,7 @@ fn toggle_hides_and_shows(toggle: &str, section: &str) {
 
 #[test]
 fn should_hide_and_show_left_panel_with_sidebar_toggle() {
-    toggle_hides_and_shows("Toggle sidebar", "FILES");
+    toggle_hides_and_shows("Toggle sidebar", "Files");
 }
 
 #[test]

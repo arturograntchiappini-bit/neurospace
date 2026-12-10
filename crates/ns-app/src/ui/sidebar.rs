@@ -5,18 +5,24 @@ use std::time::Instant;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Atom, Button, Color32, Id, IdSalt, Key, KeyboardShortcut, Modifiers, Popup, Rect, Response,
-    RichText, Role, ScrollArea, SetOpenCommand, Shape, Stroke, TextEdit, TextStyle, Ui, WidgetInfo,
-    vec2,
+    Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Id, IdSalt, Key,
+    KeyboardShortcut, Modifiers, Popup, Rect, Response, RichText, Role, ScrollArea, SetOpenCommand,
+    Stroke, TextEdit, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ns_core::NotePath;
 
 use crate::state::tree_rows::{RowKind, TreeRow, visible_rows};
 use crate::state::{FilesPanel, NoteAction, SearchBox, Workspace};
-use crate::ui::theme::{self, Palette, Rgba};
+use crate::ui::theme::{self, Palette, Rgba, TypeScale, glyphs};
+use crate::ui::top_bar;
 
 /// Text on the search field's hint and its accessible name.
 const SEARCH_HINT: &str = "Search notes";
+
+/// The narrowest the search field gets before the two buttons move to a row of their own.
+const SEARCH_MIN: f32 = 80.0;
+/// Size of the chevron glyph in a row.
+const CHEVRON_SIZE: f32 = 12.0;
 
 const RENAME_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F2);
 const DELETE_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
@@ -48,32 +54,65 @@ pub fn row_button(ui: &mut Ui, parts: &[(&str, Rgba)]) -> Response {
     )
 }
 
-/// Draws «FILES», the search field and the tree or the results; returns what the user asked for.
+/// Draws «Files», the header (search, new note, new folder) and the tree or the results; returns
+/// what the user asked for.
 pub fn show(
     ui: &mut Ui,
     p: &Palette,
     workspace: &Workspace,
     files: &mut FilesPanel,
 ) -> Option<NoteAction> {
-    theme::section_label(ui, p, "FILES");
-    search_field(ui, &mut files.search);
+    theme::section_label(ui, p, "Files");
+    let created = header(ui, &mut files.search);
     if let Some(wait) = files.search.update(workspace, Instant::now()) {
         ui.ctx().request_repaint_after(wait);
     }
-    if files.search.text.is_empty() {
-        return tree_view(ui, workspace, &mut files.expanded);
-    }
-    let results = ScrollArea::vertical().auto_shrink(false);
-    results
-        .show(ui, |ui| results_view(ui, p, &files.search))
-        .inner
+    let shown = if files.search.text.is_empty() {
+        tree_view(ui, p, workspace, &mut files.expanded)
+    } else {
+        let results = ScrollArea::vertical().auto_shrink(false);
+        results
+            .show(ui, |ui| results_view(ui, p, &files.search))
+            .inner
+    };
+    created.or(shown)
 }
 
-fn search_field(ui: &mut Ui, search: &mut SearchBox) {
+/// The search field and the two creation buttons. In a panel too narrow for all three the
+/// buttons take a row under the field, so nothing overlaps at any zoom.
+fn header(ui: &mut Ui, search: &mut SearchBox) -> Option<NoteAction> {
+    let gap = ui.spacing().item_spacing.x;
+    // Three gaps: the field's own frame margin counts as one; with two the panel grows each frame.
+    let buttons = 2.0 * theme::BAR_BUTTON + 3.0 * gap;
+    if ui.available_width() >= SEARCH_MIN + buttons {
+        let row = ui.horizontal(|ui| {
+            let width = ui.available_width() - buttons;
+            search_field(ui, search, width);
+            header_buttons(ui)
+        });
+        return row.inner;
+    }
+    search_field(ui, search, f32::INFINITY);
+    ui.horizontal(header_buttons).inner
+}
+
+fn header_buttons(ui: &mut Ui) -> Option<NoteAction> {
+    let mut action = None;
+    let note = top_bar::icon_button(ui, glyphs::NOTE_PLUS, "New note in vault", Some("Ctrl+N"));
+    if note.clicked() {
+        action = Some(NoteAction::NewNote);
+    }
+    if top_bar::icon_button(ui, glyphs::FOLDER_PLUS, "New folder", None).clicked() {
+        action = Some(NoteAction::NewFolder);
+    }
+    action
+}
+
+fn search_field(ui: &mut Ui, search: &mut SearchBox, width: f32) {
     let field = TextEdit::singleline(&mut search.text)
         .id(search_field_id())
         .hint_text(SEARCH_HINT)
-        .desired_width(f32::INFINITY);
+        .desired_width(width);
     ui.add(field).accessible_name(SEARCH_HINT);
 }
 
@@ -92,16 +131,23 @@ enum RowEvent {
 /// The tree as a scroll area that draws only the rows in view.
 fn tree_view(
     ui: &mut Ui,
+    p: &Palette,
     workspace: &Workspace,
     expanded: &mut BTreeSet<String>,
 ) -> Option<NoteAction> {
     let rows = visible_rows(workspace.tree(), expanded);
-    let height = row_height(ui);
+    if rows.is_empty() {
+        let hint = "No notes yet \u{2014} New note (Ctrl+N)";
+        ui.label(RichText::new(hint).color(p.text_secondary.to_color32()));
+        return None;
+    }
     let selected = workspace.open_note().map(|open| &open.path);
+    // Rows touch, so the indentation guides run unbroken from row to row.
+    ui.spacing_mut().item_spacing.y = 0.0;
     let area = ScrollArea::vertical().auto_shrink(false);
     let outcome = area
-        .show_rows(ui, height, rows.len(), |ui, range| {
-            draw_rows(ui, &rows[range], selected)
+        .show_rows(ui, theme::TREE_ROW, rows.len(), |ui, range| {
+            draw_rows(ui, p, &rows[range], selected)
         })
         .inner;
     if let Some(path) = outcome.toggled {
@@ -113,22 +159,31 @@ fn tree_view(
     outcome.action
 }
 
-/// The height of every row: one line of button text with its padding, never under the touch size.
-/// `show_rows` needs it equal for all rows, so a long name is cut short, never wrapped.
-fn row_height(ui: &Ui) -> f32 {
-    let text = ui.text_style_height(&TextStyle::Button);
-    let padded = text + 2.0 * ui.spacing().button_padding.y;
-    padded.max(ui.spacing().interact_size.y)
-}
-
-fn draw_rows(ui: &mut Ui, rows: &[TreeRow], selected: Option<&NotePath>) -> RowsOutcome {
+fn draw_rows(
+    ui: &mut Ui,
+    p: &Palette,
+    rows: &[TreeRow],
+    selected: Option<&NotePath>,
+) -> RowsOutcome {
+    let radius = CornerRadius::same(theme::TREE_ROW_RADIUS);
+    let widgets = &mut ui.visuals_mut().widgets;
+    for state in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        state.corner_radius = radius;
+    }
     let mut outcome = RowsOutcome::default();
     for row in rows {
-        let indent = row.depth as f32 * ui.spacing().indent;
+        let indent = ui.spacing().indent;
         let shown = ui.horizontal(|ui| {
-            ui.add_space(indent);
-            tree_row(ui, row, selected)
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(row.depth as f32 * indent);
+            tree_row(ui, p, row, selected)
         });
+        paint_guides(ui, p, shown.response.rect, row.depth);
         match shown.inner {
             Some(RowEvent::Toggle(path)) => outcome.toggled = Some(path),
             Some(RowEvent::Act(action)) => outcome.action = Some(action),
@@ -136,6 +191,19 @@ fn draw_rows(ui: &mut Ui, rows: &[TreeRow], selected: Option<&NotePath>) -> Rows
         }
     }
     outcome
+}
+
+/// One 1 px hairline per ancestor level, under the chevron of that ancestor's folder row.
+fn paint_guides(ui: &Ui, p: &Palette, row: Rect, depth: usize) {
+    let spacing = ui.spacing();
+    let stroke = Stroke::new(1.0, p.hairline.to_color32());
+    for level in 0..depth {
+        let x = row.left()
+            + level as f32 * spacing.indent
+            + spacing.button_padding.x
+            + spacing.icon_width / 2.0;
+        ui.painter().vline(x, row.top()..=row.bottom(), stroke);
+    }
 }
 
 /// The tree marks a note as open by its key, not its spelling: the open path may differ in letter
@@ -146,75 +214,142 @@ fn is_selected(selected: Option<&NotePath>, note: &NotePath) -> bool {
 
 /// One row. Row ids follow the row's position, so they hold while scrolling and change when rows
 /// above appear or disappear.
-fn tree_row(ui: &mut Ui, row: &TreeRow, selected: Option<&NotePath>) -> Option<RowEvent> {
+fn tree_row(
+    ui: &mut Ui,
+    p: &Palette,
+    row: &TreeRow,
+    selected: Option<&NotePath>,
+) -> Option<RowEvent> {
     match &row.kind {
         RowKind::Folder {
             path,
             name,
             expanded,
-        } => folder_row(ui, path, name, *expanded),
-        RowKind::Note(note) => note_row(ui, note, is_selected(selected, note)),
+            notes,
+        } => {
+            let info = FolderInfo {
+                path,
+                name,
+                expanded: *expanded,
+                notes: *notes,
+            };
+            folder_row(ui, p, &info)
+        }
+        RowKind::Note(note) => note_row(ui, p, note, is_selected(selected, note)),
     }
 }
 
-/// A full-width row button, `row_height` tall: a slot for the folder marker, then `name` cut to fit.
-/// `selected` is `None` for a folder row, which has no selection state.
-fn name_button<'a>(ui: &Ui, selected: Option<bool>, name: &'a str) -> (Button<'a>, IdSalt) {
-    let slot = IdSalt::new("marker");
+/// The slots of a row: chevron, icon.
+struct Slots {
+    chevron: IdSalt,
+    icon: IdSalt,
+}
+
+/// A full-width row button, `TREE_ROW` tall: a chevron slot, an icon slot, then `name` cut to fit
+/// and, when given, a count at the right. `selected` is `None` for a folder row.
+fn name_button<'a>(
+    ui: &Ui,
+    p: &Palette,
+    selected: Option<bool>,
+    (name, count): (&'a str, Option<usize>),
+) -> (Button<'a>, Slots) {
+    let slots = Slots {
+        chevron: IdSalt::new("chevron"),
+        icon: IdSalt::new("icon"),
+    };
     let side = ui.spacing().icon_width;
-    // The trailing grow atom takes the spare width, which keeps the marker and name at the left.
-    let atoms = (Atom::custom(slot, vec2(side, side)), name, Atom::grow());
+    let mut atoms = Atoms::new((
+        Atom::custom(slots.chevron, vec2(side, side)),
+        Atom::custom(slots.icon, vec2(TypeScale::ICON, TypeScale::ICON)),
+        name.atom_shrink(true),
+        Atom::grow(),
+    ));
+    if let Some(count) = count {
+        let small = RichText::new(count.to_string())
+            .size(TypeScale::SMALL)
+            .color(p.text_secondary.to_color32());
+        atoms.push_right(small.atom_shrink(false));
+    }
     let button = match selected {
         Some(selected) => Button::selectable(selected, atoms),
         None => Button::new(atoms).frame_when_inactive(false).frame(true),
     };
-    let size = vec2(ui.available_width(), row_height(ui));
-    (button.truncate().min_size(size), slot)
+    let size = vec2(ui.available_width(), theme::TREE_ROW);
+    (button.truncate().min_size(size), slots)
 }
 
-fn folder_row(ui: &mut Ui, path: &str, name: &str, expanded: bool) -> Option<RowEvent> {
-    let (button, slot) = name_button(ui, None, name);
+/// What a folder row shows.
+struct FolderInfo<'a> {
+    path: &'a str,
+    name: &'a str,
+    expanded: bool,
+    notes: usize,
+}
+
+fn folder_row(ui: &mut Ui, p: &Palette, info: &FolderInfo) -> Option<RowEvent> {
+    // A count stands in for the hidden notes of a closed folder.
+    let count = (!info.expanded).then_some(info.notes);
+    let (button, slots) = name_button(ui, p, None, (info.name, count));
     let shown = button.atom_ui(ui);
     let response = &shown.response;
-    // The name may be cut to fit the row; the tooltip and the accessible name keep it whole.
-    response.clone().on_hover_text(name);
-    response.widget_info(|| WidgetInfo::labeled(Role::DisclosureTriangle, true, name));
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_expanded(expanded);
-    });
-    if let Some(rect) = shown.rect(slot) {
-        let color = ui.style().interact(response).fg_stroke.color;
-        paint_marker(ui, rect, expanded, color);
-    }
+    folder_a11y(ui, response, info);
+    let color = ui.style().interact(response).fg_stroke.color;
+    let secondary = p.text_secondary.to_color32();
+    let (chevron, folder) = if info.expanded {
+        (glyphs::CHEVRON_DOWN, glyphs::FOLDER_OPEN)
+    } else {
+        (glyphs::CHEVRON_RIGHT, glyphs::FOLDER)
+    };
+    paint_glyph(
+        ui,
+        shown.rect(slots.chevron),
+        (chevron, CHEVRON_SIZE),
+        secondary,
+    );
+    paint_glyph(ui, shown.rect(slots.icon), (folder, TypeScale::ICON), color);
     let mut event = response
         .clicked()
-        .then(|| RowEvent::Toggle(path.to_owned()));
+        .then(|| RowEvent::Toggle(info.path.to_owned()));
     row_menu(response, |ui| {
         if ui.button("New note here…").clicked() {
-            event = Some(RowEvent::Act(NoteAction::NewIn(path.to_owned())));
+            event = Some(RowEvent::Act(NoteAction::NewIn(info.path.to_owned())));
             ui.close();
         }
     });
     event
 }
 
-/// A triangle in `slot`: pointing right when the folder is closed, down when open.
-fn paint_marker(ui: &Ui, slot: Rect, expanded: bool, color: Color32) {
-    let centre = slot.center();
-    let r = slot.width() * 0.25;
-    let offsets = if expanded {
-        [(-r, -r / 2.0), (r, -r / 2.0), (0.0, r)]
-    } else {
-        [(-r / 2.0, -r), (r, 0.0), (-r / 2.0, r)]
-    };
-    let points = offsets.iter().map(|&(x, y)| centre + vec2(x, y)).collect();
-    let marker = Shape::convex_polygon(points, color, Stroke::NONE);
-    ui.painter().add(marker);
+/// The folder row's tooltip and accessible name keep the whole name (the row may cut it short),
+/// and its state and note count are announced.
+fn folder_a11y(ui: &Ui, response: &Response, info: &FolderInfo) {
+    let name = info.name;
+    response.clone().on_hover_text(name);
+    response.widget_info(|| WidgetInfo::labeled(Role::DisclosureTriangle, true, name));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_expanded(info.expanded);
+        node.set_description(format!("{} notes", info.notes));
+    });
 }
 
-fn note_row(ui: &mut Ui, note: &NotePath, is_open: bool) -> Option<RowEvent> {
-    let (button, _) = name_button(ui, Some(is_open), note.stem());
-    let response = ui.add(button).on_hover_text(note.stem());
+/// Draws the icon `glyph` centred in `slot`, when the row laid the slot out.
+fn paint_glyph(ui: &Ui, slot: Option<Rect>, (glyph, size): (char, f32), color: Color32) {
+    let Some(slot) = slot else { return };
+    let font = FontId::new(size, theme::icons_family());
+    ui.painter()
+        .text(slot.center(), Align2::CENTER_CENTER, glyph, font, color);
+}
+
+fn note_row(ui: &mut Ui, p: &Palette, note: &NotePath, is_open: bool) -> Option<RowEvent> {
+    let (button, slots) = name_button(ui, p, Some(is_open), (note.stem(), None));
+    let shown = button.atom_ui(ui);
+    let response = shown.response.clone().on_hover_text(note.stem());
+    let color = ui.style().interact(&response).fg_stroke.color;
+    paint_glyph(
+        ui,
+        shown.rect(slots.icon),
+        (glyphs::NOTE, TypeScale::ICON),
+        color,
+    );
     let mut action = response.clicked().then(|| NoteAction::Open(note.clone()));
     if key_pressed(&response, &RENAME_KEY) {
         action = Some(NoteAction::Rename(note.clone()));
