@@ -650,3 +650,76 @@ fn should_show_attachment_and_blank_wikilinks_as_text_in_the_preview() {
     assert_eq!(open_path(&f.harness).as_deref(), Some("d.md"));
     assert!(!opened_url(&f.harness));
 }
+
+fn editor_rect(f: &Fixture) -> eframe::egui::Rect {
+    f.harness.get_by_label(EDITOR).rect()
+}
+
+#[test]
+fn should_centre_the_editor_in_a_720_wide_column() {
+    let f = open_note_fixture("a");
+    let rect = editor_rect(&f);
+    assert!((rect.width() - 720.0).abs() < 1.0, "{rect:?}");
+    let (left, right) = (rect.left(), 1200.0 - rect.right());
+    assert!((left - right).abs() < 1.0, "{left} vs {right}");
+}
+
+#[test]
+fn should_keep_32_points_of_padding_in_a_narrow_window() {
+    let mut f = open_note_fixture("a");
+    let mut widths = Vec::new();
+    for window in [600.0, 500.0] {
+        f.harness.set_size(eframe::egui::vec2(window, 800.0));
+        f.harness.run();
+        let rect = editor_rect(&f);
+        assert!(
+            rect.left() >= 32.0 && window - rect.right() >= 32.0,
+            "{rect:?}"
+        );
+        widths.push(rect.width());
+    }
+    assert!((widths[0] - widths[1] - 100.0).abs() < 1.0, "{widths:?}");
+}
+
+#[test]
+fn should_show_the_note_name_above_the_text() {
+    let f = open_note_fixture("a");
+    let title = f.harness.get_by_label("a");
+    assert!(title.rect().bottom() <= editor_rect(&f).top() + 1.0);
+}
+
+#[test]
+fn should_start_rename_when_the_title_is_double_clicked() {
+    let mut f = open_note_fixture("a");
+    let at = f.harness.get_by_label("a").rect().center();
+    // One frame holds both clicks: the harness advances the clock between its own frames.
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    f.harness.input_mut().events.extend([
+        Event::PointerMoved(at),
+        press(true),
+        press(false),
+        press(true),
+        press(false),
+    ]);
+    f.harness.step();
+    f.harness.run();
+    f.harness.get_by_label("New name");
+}
+
+#[test]
+fn should_ellipsise_a_200_character_name_on_one_line() {
+    let name = format!("{}{}", "n".repeat(190), "🧠".repeat(10));
+    assert_eq!(name.chars().count(), 200);
+    let file = format!("{name}.md");
+    let f = open_note_fixture_with(&name, &[(file.as_str(), "text")]);
+    let title = f.harness.get_by_label(&name).rect();
+    let editor = editor_rect(&f);
+    assert!(title.width() <= 721.0, "{title:?}");
+    assert!(title.height() < 40.0, "title wrapped: {title:?}");
+    assert!(title.bottom() <= editor.top() + 1.0, "{title:?} {editor:?}");
+}

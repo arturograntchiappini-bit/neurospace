@@ -122,6 +122,16 @@ fn create_note(harness: &mut Harness<'static, NeurospaceApp>, name: &str) {
     harness.run();
 }
 
+/// The tree row of `name`: the note's title above the text carries the name too, so the row is
+/// the left-most match.
+fn tree_row<'a>(
+    harness: &'a Harness<'static, NeurospaceApp>,
+    name: &'a str,
+) -> egui_kittest::Node<'a> {
+    let rows = harness.get_all_by_label(name);
+    rows.min_by_key(|node| node.rect().left() as i32).unwrap()
+}
+
 #[test]
 fn should_complete_note_lifecycle_through_the_ui() {
     let mut f = fixture(&[]);
@@ -142,7 +152,7 @@ fn should_complete_note_lifecycle_through_the_ui() {
     assert!(f.vault.join("second.md").is_file());
     assert_eq!(open_path(&f.harness).as_deref(), Some("second.md"));
 
-    f.harness.get_by_label("second").click_secondary();
+    tree_row(&f.harness, "second").click_secondary();
     f.harness.run();
     click_label(&mut f.harness, "Rename…");
     type_into(&mut f.harness, "New name", "renamed");
@@ -151,7 +161,7 @@ fn should_complete_note_lifecycle_through_the_ui() {
     assert!(f.vault.join("renamed.md").is_file());
     assert!(!f.vault.join("second.md").exists());
 
-    f.harness.get_by_label("renamed").click_secondary();
+    tree_row(&f.harness, "renamed").click_secondary();
     f.harness.run();
     click_label(&mut f.harness, "Delete");
     assert!(!f.vault.join("renamed.md").exists());

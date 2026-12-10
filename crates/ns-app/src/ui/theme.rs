@@ -16,6 +16,10 @@ pub const RADIUS: u8 = 12;
 const CHIP_RADIUS: u8 = 8;
 /// Size of the invite code shown in the sync window.
 pub const INVITE_CODE_SIZE: f32 = 28.0;
+/// The widest the note's text column grows, in points (spec 5.3).
+pub const EDITOR_COLUMN_MAX: f32 = 720.0;
+/// Space kept free on each side of the note's text column, in points.
+pub const EDITOR_PADDING: f32 = 32.0;
 
 /// The type scale of spec 5.1, in points at zoom 1.0.
 pub struct TypeScale;
@@ -281,6 +285,35 @@ fn set_visuals(style: &mut Style, p: &Palette) {
     ] {
         widget.fg_stroke.color = text;
     }
+}
+
+/// The size of a Markdown heading of `level` (1 to 6) in the editor.
+pub fn heading_size(level: u8) -> f32 {
+    match level {
+        1 => TypeScale::H1,
+        2 => TypeScale::H2,
+        3 => TypeScale::H3,
+        _ => TypeScale::EDITOR_BODY,
+    }
+}
+
+/// The text styles the preview draws with: iA Writer body, JetBrains Mono code. The Markdown
+/// viewer derives heading sizes from the Body and Heading styles (level 1 at 83.5 % of the way
+/// from the one to the other), so Heading is set to put level 1 at `TypeScale::H1`.
+///
+/// shortcut: levels 2 and 3 come out near 24 and 22 pt, not 21 and 18, and headings use the body
+/// face: the viewer offers no per-level size or font; upgrade by rendering headings ourselves.
+pub fn preview_text_styles(style: &mut Style) {
+    const VIEWER_H1_SHARE: f32 = 0.835;
+    let body = TypeScale::EDITOR_BODY;
+    let heading = body + (TypeScale::H1 - body) / VIEWER_H1_SHARE;
+    let styles = &mut style.text_styles;
+    styles.insert(TextStyle::Body, FontId::new(body, writer_family()));
+    styles.insert(TextStyle::Heading, FontId::new(heading, bold_family()));
+    styles.insert(
+        TextStyle::Monospace,
+        FontId::new(TypeScale::CODE, FontFamily::Monospace),
+    );
 }
 
 /// The font family that holds Inter SemiBold.
@@ -567,6 +600,19 @@ mod tests {
     const BLACK: Rgba = rgba(0, 0, 0, 255);
     const THEMES: [Theme; 2] = [Theme::Light, Theme::Dark];
     const MATERIALS: [Material; 3] = [Material::Mica, Material::Simulated, Material::Opaque];
+
+    #[test]
+    fn should_draw_the_preview_in_writer_body_and_mono_code() {
+        let mut style = Style::default();
+        preview_text_styles(&mut style);
+        let body = &style.text_styles[&TextStyle::Body];
+        assert_eq!((body.size, &body.family), (16.0, &writer_family()));
+        let code = &style.text_styles[&TextStyle::Monospace];
+        assert_eq!((code.size, &code.family), (14.5, &FontFamily::Monospace));
+        let heading = style.text_styles[&TextStyle::Heading].size;
+        let level_one = body.size + (heading - body.size) * 0.835;
+        assert!((level_one - 26.0).abs() < 0.01, "{level_one}");
+    }
 
     #[test]
     fn should_match_spec_tokens_when_building_palettes() {
