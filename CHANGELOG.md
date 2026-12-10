@@ -13,13 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sync window: «Create invite code» with the code, a countdown, the state and «Cancel», and «Show QR and full ticket» with the QR code of the ticket, the ticket text and «Copy ticket».
 - Welcome screen: «Join a shared vault» (invite code or ticket, folder for shared vaults, «LAN only») creates a folder named after the inviter's vault and joins it; «Recent vaults» (up to 8) and a «Retry» button after a failed open.
 - The app writes `neurospace.log` (rotated at 1 MiB) in the state base folder; it never holds a code, ticket, secret or note text.
+- One-line installers `scripts/install.ps1` (Windows) and `scripts/install.sh` (Linux): per-user, no admin rights or root, SHA-256 checked against `SHA256SUMS`; running them again upgrades. Options `-Version`/`--version`, `--prefix` (Linux).
+- Uninstall and purge: `-Uninstall`/`--uninstall` remove the programs and never touch vaults or sync state; `-Purge`/`--purge` also remove the sync state folder after a confirmation. On Windows there is also an entry in «Installed apps».
+- Release workflow `.github/workflows/release.yml`: a `v*` tag builds the Windows zip and the Linux tarball, writes `SHA256SUMS` and creates a draft release with the installers attached.
 
 ### Changed
 
 - A wrong code now tells the joiner that the invite is cancelled and to ask for a new code; a malformed or cut-off first message counts as a wrong attempt on the inviter's side, and a failed invite no longer shows «invite failed» twice.
 - The pasted ticket or code is cleared from the join form after a successful join; folder names drop Unicode format characters (bidi overrides, zero-width marks); the vault name sent in an invite no longer comes out empty for `--vault .`.
 - An `app.json` that cannot be read is kept and reported on the welcome screen instead of being replaced by defaults.
-- `ns sync join` now takes a short code or a ticket.
+- The Linux archive ships every font licence file, as the Windows zip does.
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).
 - New logo and icon: a side-view brain with an orbit on the dark tile (window, taskbar, `neurospace.exe`, welcome screen, README).
 

@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (v<version>); must match the workspace version"
+        required: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tag from the push, or from the manual run's input.
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Tag must equal the workspace version
+        id: v
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
+          if [ -z "$version" ] || [ "$TAG" != "v$version" ]; then
+            echo "tag '$TAG' does not match workspace version '$version'" >&2
+            exit 1
+          fi
+          sh scripts/release-notes.sh "$version" > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: check-version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+    steps:
+      - name: Keep long paths in git checkouts
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install Rust 1.98
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98"
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked -p ns-cli -p ns-app
+
+      - name: Pack zip
+        shell: pwsh
+        run: |
+          $name = "neurospace-$env:VERSION-windows-x86_64"
+          New-Item -ItemType Directory -Path "stage/$name", dist | Out-Null
+          Copy-Item target/release/neurospace.exe, target/release/ns.exe, README.md, LICENSE -Destination "stage/$name"
+          $lic = Get-Item crates/ns-app/assets/*LICENSE*.txt
+          if (-not $lic) { throw "no licence files in crates/ns-app/assets" }
+          Copy-Item $lic -Destination "stage/$name"
+          Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    needs: check-version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Build in rust:1.98-bullseye
+        run: >
+          docker run --rm -v "$PWD":/src -w /src rust:1.98-bullseye
+          sh -c 'git config --global --add safe.directory /src && sh scripts/linux-release.sh'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [check-version, windows, linux]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums and notes
+        run: |
+          (cd dist && sha256sum "neurospace-$VERSION-windows-x86_64.zip" "neurospace-$VERSION-linux-x86_64.tar.gz" > SHA256SUMS)
+          cat dist/SHA256SUMS
+          sh scripts/release-notes.sh "$VERSION" > notes.md
+
+      - name: Create the draft release
+        run: |
+          flags=""
+          case "$VERSION" in *-*) flags="--prerelease" ;; esac
+          # shellcheck disable=SC2086
+          gh release create "$TAG" --draft $flags --verify-tag \
+            --title "Neurospace $VERSION" --notes-file notes.md \
+            "dist/neurospace-$VERSION-windows-x86_64.zip" \
+            "dist/neurospace-$VERSION-linux-x86_64.tar.gz" \
+            dist/SHA256SUMS scripts/install.ps1 scripts/install.sh
