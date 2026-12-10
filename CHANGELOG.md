@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A wrong code now tells the joiner that the invite is cancelled and to ask for a new code; a malformed or cut-off first message counts as a wrong attempt on the inviter's side, and a failed invite no longer shows «invite failed» twice.
+- The pasted ticket or code is cleared from the join form after a successful join; folder names drop Unicode format characters (bidi overrides, zero-width marks); the vault name sent in an invite no longer comes out empty for `--vault .`.
 - An `app.json` that cannot be read is kept and reported on the welcome screen instead of being replaced by defaults.
 - `ns sync join` now takes a short code or a ticket.
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).

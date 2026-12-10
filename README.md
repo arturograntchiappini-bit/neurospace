@@ -307,7 +307,7 @@ With a short code (the easy way):
 2. In another terminal: `ns sync invite --code`. It prints a code like `4821-tiger-lamp` and waits in the foreground, up to 10 minutes, until the other device uses it (exit code 0) or the invite ends (non-zero).
 3. On the second device: `ns sync join 4821-tiger-lamp`, then `ns sync run`. Typing is forgiving: case and the separators (`-`, space, `.`) do not matter, and a word may be its first four letters (`4821 TIGE lamp`). A wrong word count or an unknown word is rejected without touching the network.
 
-The joiner looks for the invite for up to 30 seconds. Where neither mDNS nor a relay can help (`lan` mode with `"mdns": false`), `ns sync join` reads the environment variable `NS_INVITE_HINTS`, a comma-separated list of `ip:port` addresses where the inviter listens; it is the hook the tests use, and the inviter's address is in the `ns sync run` stderr lines. If it is not found: «no invite found for this code; if the other device is on another network, both must use Internet mode». The code works once and expires after 10 minutes. See [Invite codes and security](#invite-codes-and-security) before relying on it.
+The joiner looks for the invite for up to 30 seconds. Where neither mDNS nor a relay can help (`lan` mode with `"mdns": false`), `ns sync join` reads the environment variable `NS_INVITE_HINTS`, a comma-separated list of `ip:port` addresses where the inviter listens; it is the hook the tests use, and the inviter's invite address is the `invite listening on …` stderr line of `ns sync invite --code` (not the lines of `ns sync run`). If it is not found: «no invite found for this code; if the other device is on another network, both must use Internet mode». The code works once and expires after 10 minutes. See [Invite codes and security](#invite-codes-and-security) before relying on it.
 
 With a ticket (long, but nothing to type twice):
 
@@ -343,6 +343,7 @@ A short code is a password typed by a person, so it is short on purpose. It has 
 - **One attempt.** The two devices run a password-authenticated key exchange (SPAKE2) over the code, then confirm the key to each other. The exchange gives an eavesdropper nothing to test guesses against offline, and an invite accepts a single attempt: a wrong guess cancels it (the inviter sees «Someone tried a wrong code; the invite was cancelled. Create a new one.»), so a guesser gets one guess in about 4.2 million per invite. An invite also ends after one successful join or after 10 minutes. The ticket travels encrypted under the exchanged key, never in the clear.
 - **The nameplate is public.** The 4-digit number is not secret: the inviter's temporary rendezvous endpoint has an id computed from it alone, which is how the joiner finds it, so anyone can compute that id, find live invites by trying all 10 000, or occupy one. That lets someone disturb an invite (it is cancelled and you create another) or spend its single attempt; it never lets them read a note. Someone who impersonates the rendezvous on the joiner's side (the id is computable) also gets one guess, again about 1 in 4.2 million. A typo by the real joiner spends the invite's single attempt too: the inviter's invite is cancelled, so create a new code. Two invites that pick the same number at the same time can make one of them fail; the joiner is told to ask for a new code.
 - **`spake2` has never been independently audited.** The exchange uses the `spake2` crate (version pinned exactly in `Cargo.toml`), which has had no independent security audit; it was accepted on that basis. If that is not enough for your notes, use a ticket (or the QR code of the ticket), which does not depend on it, and share it over a channel you trust.
+- **Network addresses are exposed during an invite.** While an invite waits, someone who scans the 10 000 possible rendezvous ids can learn the inviter's network addresses (IP addresses, and the relay in `internet` mode). They never learn note content.
 - A ticket, the QR code and the group secret remain passwords for your notes. Neither a code nor a ticket is written to a log or a notice.
 
 ### State directory
@@ -443,6 +444,7 @@ All of these were taken on a development machine with other applications running
 - The whole workspace test suite on Windows 11 and in a Linux container (`rust:1-bullseye`, rustc 1.98), all green, with the permission-sensitive tests also run as an unprivileged user.
 - The Linux release tarball was installed with the commands above on `debian:bookworm` (glibc 2.36): `desktop-file-validate` accepts the `.desktop` file, `ns --version` prints `ns 0.1.0`, and `neurospace` started under Xvfb with Mesa software OpenGL, opened a three-note vault with the simulated glass, wrote nothing to stderr and stopped on SIGTERM.
 - Windows and Linux synced both ways in the test described under [Performance](#performance).
+- Joining with a short code between two real machines, Fedora 45 inviting and Windows 11 joining, in `internet` mode on the same home network: the join took 3.9 s, the first sync both ways about 4 s, and an edit arrived in 1 s or less each way; no code or ticket appears in any log.
 
 **Not verified**
 
@@ -451,7 +453,7 @@ All of these were taken on a development machine with other applications running
 - The folder dialog («Open a folder») was compiled but never opened.
 - Windows 10 (only Windows 11 was tried).
 - The MCP server with the real Claude Code and Claude Desktop clients: it was tested with hand-written JSON-RPC requests and with the `rmcp` test client.
-- The `internet` mode between two real different networks, and mDNS between two real machines. This includes joining with a short code over the internet. The invite exchange is tested inside one process (two endpoints) and in the headless UI tests, never between two real machines on different networks. Two-machine result (Fedora and Windows, `internet` mode): not yet recorded here.
+- The `internet` mode between two real different networks (the relay path), and mDNS between two real machines. The short-code join was tried only on one home network (see Verified). The invite exchange is tested inside one process (two endpoints) and in the headless UI tests, never between two real machines on different networks. Two-machine result (Fedora and Windows, `internet` mode): not yet recorded here.
 - The `spake2` crate has not been independently audited (see [Invite codes and security](#invite-codes-and-security)).
 - The invite window, the QR code and the welcome-screen join were not used by a person on a real display; the QR code was not scanned.
 - Sync started from the GUI between two real machines: the GUI tests use a fake sync control and never start the engine or touch the network.
