@@ -145,8 +145,11 @@ fn vault_menu(ui: &mut Ui, p: &Palette, root: &Path, recent: &[PathBuf]) -> Opti
             choice = Some(VaultChoice::Recent((*path).clone()));
         }
     }
-    if ui.button("Open another vault…").clicked() {
-        choice = Some(VaultChoice::Another);
+    // Both lead to the welcome screen, where the open, create and join cards are.
+    for label in ["Open another vault…", "Create vault…"] {
+        if ui.button(label).clicked() {
+            choice = Some(VaultChoice::Another);
+        }
     }
     if choice.is_some() {
         ui.close();

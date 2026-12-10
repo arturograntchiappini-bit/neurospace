@@ -4,7 +4,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use eframe::egui::{
-    Button, CentralPanel, Frame, Margin, Panel, Popup, Response, RichText, Ui, UiBuilder, vec2,
+    Align, Button, CentralPanel, Frame, Label, Layout, Margin, Panel, Popup, Response, RichText,
+    Ui, UiBuilder, vec2,
 };
 
 use crate::state::notice::{Notice, NoticeBoard, NoticeKind};
@@ -13,7 +14,7 @@ use crate::state::settings::Settings;
 use crate::state::sync_panel::SyncPill;
 use crate::state::{Workspace, panels};
 use crate::ui::menu::{self, MenuOutcome};
-use crate::ui::theme::{self, DOCUMENT_PADDING, GUTTER, Palette, glyphs};
+use crate::ui::theme::{self, DOCUMENT_PADDING, GUTTER, Palette, TypeScale, glyphs};
 use crate::ui::top_bar::{self, Density, VaultChoice};
 
 /// A side panel never takes more than this fraction of the window width.
@@ -199,11 +200,13 @@ fn right_cluster(ui: &mut Ui, p: &Palette, bar: TopBar<'_>, density: Density) ->
 pub struct Strip<'a> {
     /// The open vault: word count and ignored files.
     pub workspace: &'a Workspace,
+    /// The time notices expire by; tests move it instead of sleeping.
+    pub now: Instant,
 }
 
 /// The slim glass strip at the bottom: word count, ignored files and the notice.
 pub fn status_strip(ui: &mut Ui, p: &Palette, notices: &mut NoticeBoard, strip: Strip<'_>) {
-    let now = Instant::now();
+    let now = strip.now;
     let outer = Margin {
         left: GAP,
         right: GAP,
@@ -231,8 +234,10 @@ fn strip_row(ui: &mut Ui, p: &Palette, strip: Strip<'_>, notices: &mut NoticeBoa
         ui.label(panels::counted(workspace.word_count(), "word", "words"));
     }
     ignored_label(ui, workspace);
-    if let Some(notice) = notices.current(Instant::now()).cloned() {
-        notice_row(ui, p, &notice, notices);
+    if let Some(notice) = notices.current(strip.now).cloned() {
+        // Bottom right, next to the window edge: the dismiss button comes first.
+        let layout = Layout::right_to_left(Align::Center);
+        ui.with_layout(layout, |ui| notice_row(ui, p, &notice, notices));
     }
 }
 
@@ -251,18 +256,20 @@ fn ignored_label(ui: &mut Ui, workspace: &Workspace) {
     });
 }
 
+/// A notice: icon by kind, text, and a button that dismisses it. Errors stay until dismissed.
 fn notice_row(ui: &mut Ui, p: &Palette, notice: &Notice, notices: &mut NoticeBoard) {
-    match notice.kind {
-        NoticeKind::Info => {
-            ui.label(RichText::new(&notice.text).color(p.text_secondary.to_color32()));
-        }
-        NoticeKind::Error => {
-            ui.label(format!("Error: {}", notice.text));
-            if flat_button(ui, "×").accessible_name("Dismiss").clicked() {
-                notices.dismiss();
-            }
-        }
+    let dismiss = theme::icon(ui, glyphs::CLOSE, TypeScale::ICON);
+    let dismiss = ui.add(Button::new(dismiss).frame_when_inactive(false));
+    if top_bar::named(dismiss, "Dismiss", None).clicked() {
+        notices.dismiss();
     }
+    let (glyph, text) = match notice.kind {
+        NoticeKind::Info => (glyphs::INFO, notice.text.clone()),
+        NoticeKind::Error => (glyphs::CIRCLE_ALERT, format!("Error: {}", notice.text)),
+    };
+    ui.add(Label::new(RichText::new(text).color(p.text_secondary.to_color32())).truncate());
+    let icon = theme::icon(ui, glyph, TypeScale::ICON).color(p.text_secondary.to_color32());
+    ui.label(icon);
 }
 
 /// The left glass panel; `content` draws inside it. `None` while it is collapsed.

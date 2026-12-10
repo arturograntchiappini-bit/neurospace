@@ -2,13 +2,72 @@
 
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::text_edit::TextEditState;
-use eframe::egui::{Context, Id, Key, Margin, Modal, RichText, TextEdit, Ui};
+use eframe::egui::{
+    Button, Color32, Context, Id, Key, Margin, Modal, Response, RichText, Stroke, TextEdit, Ui,
+};
 
 use crate::state::{DialogKind, NoteDialog, Workspace};
 use crate::ui::theme::{self, Palette};
 
 const DIALOG_WIDTH: f32 = 340.0;
 const DIALOG_PADDING: i8 = 20;
+
+/// The three looks of a dialog button. Enter runs the primary one, Escape cancels, and a
+/// destructive button is never the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// The expected answer: filled with the accent.
+    Primary,
+    /// Any other answer: the plain framed button.
+    Secondary,
+    /// Removes or discards something: danger-coloured text and outline.
+    Destructive,
+}
+
+/// Fill, text and outline colours of a button kind; `None` keeps the theme's own.
+#[derive(Debug, PartialEq, Eq)]
+struct Look {
+    fill: Option<Color32>,
+    text: Option<Color32>,
+    outline: Option<Color32>,
+}
+
+fn look(p: &Palette, kind: ButtonKind) -> Look {
+    match kind {
+        ButtonKind::Primary => Look {
+            fill: Some(p.accent_fill.to_color32()),
+            text: Some(p.on_accent.to_color32()),
+            outline: None,
+        },
+        ButtonKind::Secondary => Look {
+            fill: None,
+            text: None,
+            outline: None,
+        },
+        ButtonKind::Destructive => Look {
+            fill: None,
+            text: Some(p.danger.to_color32()),
+            outline: Some(p.danger.to_color32()),
+        },
+    }
+}
+
+/// A dialog button of `kind`; every dialog in the app draws its buttons with this.
+pub fn dialog_button(ui: &mut Ui, p: &Palette, kind: ButtonKind, label: &str) -> Response {
+    let look = look(p, kind);
+    let mut text = RichText::new(label);
+    if let Some(color) = look.text {
+        text = text.color(color);
+    }
+    let mut button = Button::new(text);
+    if let Some(fill) = look.fill {
+        button = button.fill(fill);
+    }
+    if let Some(color) = look.outline {
+        button = button.stroke(Stroke::new(1.0, color));
+    }
+    ui.add(button)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Choice {
@@ -62,7 +121,7 @@ fn contents(ui: &mut Ui, p: &Palette, dialog: &mut NoteDialog) -> Option<Choice>
     if let Some(error) = &dialog.error {
         ui.label(RichText::new(error).color(p.text_secondary.to_color32()));
     }
-    let clicked = buttons(ui, dialog);
+    let clicked = buttons(ui, p, dialog);
     clicked.or(entered.then_some(Choice::Confirm))
 }
 
@@ -92,15 +151,39 @@ fn select_all(ctx: &Context, mut state: TextEditState, id: Id, length: usize) {
     state.store(ctx, id);
 }
 
-fn buttons(ui: &mut Ui, dialog: &NoteDialog) -> Option<Choice> {
+fn buttons(ui: &mut Ui, p: &Palette, dialog: &NoteDialog) -> Option<Choice> {
     let mut choice = None;
     ui.horizontal(|ui| {
-        if ui.button(dialog.confirm_label()).clicked() {
+        if dialog_button(ui, p, ButtonKind::Primary, dialog.confirm_label()).clicked() {
             choice = Some(Choice::Confirm);
         }
-        if ui.button("Cancel").clicked() {
+        if dialog_button(ui, p, ButtonKind::Secondary, "Cancel").clicked() {
             choice = Some(Choice::Cancel);
         }
     });
     choice
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Theme;
+
+    use super::*;
+    use crate::ui::theme::{Material, palette};
+
+    #[test]
+    fn should_style_primary_with_accent_secondary_plain_and_destructive_with_danger() {
+        for theme in [Theme::Light, Theme::Dark] {
+            let p = palette(theme, Material::Mica);
+            let primary = look(&p, ButtonKind::Primary);
+            assert_eq!(primary.fill, Some(p.accent_fill.to_color32()));
+            assert_eq!(primary.text, Some(p.on_accent.to_color32()));
+            assert_eq!(look(&p, ButtonKind::Secondary).fill, None);
+            assert_eq!(look(&p, ButtonKind::Secondary).text, None);
+            let danger = look(&p, ButtonKind::Destructive);
+            assert_eq!(danger.text, Some(p.danger.to_color32()));
+            assert_eq!(danger.outline, Some(p.danger.to_color32()));
+            assert_eq!(danger.fill, None);
+        }
+    }
 }

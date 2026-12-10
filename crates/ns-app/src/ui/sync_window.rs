@@ -11,6 +11,7 @@ use eframe::egui::{
 use ns_sync::{InviteState, MAX_NAME_CHARS, NetMode, Status};
 
 use crate::state::sync_panel::{InviteView, Renaming, Request, SyncPanel, SyncState};
+use crate::ui::dialogs::{ButtonKind, dialog_button};
 use crate::ui::qr::qr_texture;
 use crate::ui::theme::{self, Palette, TypeScale};
 use crate::ui::top_bar;
@@ -97,7 +98,7 @@ fn contents(
     guide
         .or(renamed)
         .or(mode)
-        .or_else(|| off_section(ui, panel))
+        .or_else(|| off_section(ui, p, panel))
 }
 
 /// The state pill (the same words and dot as the top bar), what it means, and what is going on.
@@ -286,7 +287,7 @@ fn mode_section(ui: &mut Ui, p: &Palette, current: NetMode) -> Option<Request> {
 
 /// «Turn sync off», which asks first; an engine that failed to start or ended still leaves a
 /// group the user may want to leave.
-fn off_section(ui: &mut Ui, panel: &mut SyncPanel) -> Option<Request> {
+fn off_section(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> {
     if !matches!(panel.state, SyncState::On | SyncState::Error(_)) || panel.busy.is_some() {
         return None;
     }
@@ -298,10 +299,13 @@ fn off_section(ui: &mut Ui, panel: &mut SyncPanel) -> Option<Request> {
         return None;
     }
     ui.label("Stop syncing this vault? Your notes stay on this device.");
+    // Enter keeps sync on (the primary answer); turning it off is never the default.
+    let enter = ui.input(|input| input.key_pressed(Key::Enter));
     let (confirm, keep) = ui
         .horizontal_wrapped(|ui| {
-            let confirm = ui.button("Turn off").clicked();
-            (confirm, ui.button("Keep sync on").clicked())
+            let off = dialog_button(ui, p, ButtonKind::Destructive, "Turn off").clicked();
+            let keep = dialog_button(ui, p, ButtonKind::Primary, "Keep sync on").clicked();
+            (off, keep || enter)
         })
         .inner;
     panel.confirm_off = !(confirm || keep);

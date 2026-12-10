@@ -328,6 +328,22 @@ fn should_show_a_saved_name_and_drop_an_empty_one() {
 }
 
 #[test]
+fn enter_in_the_turn_off_question_should_keep_sync_on_never_turn_it_off() {
+    let control = synced_control();
+    let leaves = control.leaves.clone();
+    let (mut harness, _dir) = open_synced_window(control);
+    harness.get_by_label("Turn sync off").click_accesskit();
+    harness.run();
+    harness.get_by_label("Turn off");
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label("Turn off").is_none());
+    harness.get_by_label("Turn sync off");
+    assert_eq!(leaves.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn should_ask_before_turning_sync_off() {
     let control = synced_control();
     let leaves = control.leaves.clone();
