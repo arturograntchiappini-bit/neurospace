@@ -738,7 +738,8 @@ fn painted_texts_width(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> 
     widest
 }
 
-fn zoomed_vault_harness(zoom: f32) -> Harness<'static, NeurospaceApp> {
+/// The harness and the temporary folders it needs, which must outlive it.
+fn zoomed_vault_harness(zoom: f32) -> (Harness<'static, NeurospaceApp>, (TempDir, TempDir)) {
     let scratch = tempfile::tempdir().unwrap();
     let vault = make_vault(scratch.path());
     let dir = tempfile::tempdir().unwrap();
@@ -760,11 +761,11 @@ fn zoomed_vault_harness(zoom: f32) -> Harness<'static, NeurospaceApp> {
     });
     harness.run();
     harness.run();
-    harness
+    (harness, (scratch, dir))
 }
 
 fn header_fits_at_zoom(zoom: f32) {
-    let harness = zoomed_vault_harness(zoom);
+    let (harness, _dirs) = zoomed_vault_harness(zoom);
     let rects: Vec<Rect> = ["Search notes", "New note in vault", "New folder"]
         .iter()
         .map(|label| harness.get_by_label(label).rect())
@@ -774,7 +775,7 @@ fn header_fits_at_zoom(zoom: f32) {
             assert!(!a.intersects(*b), "zoom {zoom}: {a:?} overlaps {b:?}");
         }
     }
-    let panel = harness.ctx.content_rect().width() * 0.5;
+    let panel = harness.ctx.content_rect().width() * ns_app::ui::shell::SIDE_PANEL_MAX_FRACTION;
     assert!(
         rects.iter().all(|r| r.right() < panel),
         "zoom {zoom}: {rects:?}"
@@ -834,4 +835,112 @@ fn should_keep_a_long_emoji_backlink_card_inside_the_panel_at_both_zoom_levels()
             "card too wide at {zoom}"
         );
     }
+}
+
+#[test]
+fn should_keep_the_sidebar_width_constant_over_many_frames_at_every_zoom() {
+    for zoom in [0.75, 1.0, 2.0] {
+        let (mut harness, _dirs) = zoomed_vault_harness(zoom);
+        let width = |h: &Harness<'static, NeurospaceApp>| h.get_by_label("New folder").rect().max.x;
+        let first = width(&harness);
+        for _ in 0..6 {
+            harness.run();
+            assert!((width(&harness) - first).abs() < 0.01, "zoom {zoom}");
+        }
+    }
+}
+
+#[test]
+fn should_name_the_new_folder_button_in_a_tooltip() {
+    let mut f = open_fixture();
+    f.harness.get_by_label("New folder").hover();
+    f.harness.run();
+    assert_eq!(f.harness.query_all_by_label("New folder").count(), 2);
+}
+
+fn long_name_vault() -> (TempDir, PathBuf, String) {
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = make_vault(scratch.path());
+    let long = "y".repeat(200);
+    fs::create_dir_all(vault.join(&long)).unwrap();
+    fs::write(vault.join(&long).join("n.md"), "x").unwrap();
+    fs::write(vault.join(format!("{}.md", "z".repeat(200))), "x").unwrap();
+    (scratch, vault, long)
+}
+
+#[test]
+fn should_show_the_full_name_on_hover_and_keep_the_count_of_a_long_collapsed_folder() {
+    let (_scratch, vault, long) = long_name_vault();
+    let (mut harness, _dir) = harness(Some(&vault));
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    let folders = harness.query_all_by_role(Role::DisclosureTriangle).count();
+    let row = harness
+        .query_all_by_role(Role::DisclosureTriangle)
+        .find(|node| node.accesskit_node().label().as_deref() == Some(long.as_str()))
+        .unwrap()
+        .rect();
+    assert!(folders >= 2);
+    assert!((row.height() - 28.0).abs() < 0.5 && row.right() < SIDEBAR_RIGHT);
+    assert!(
+        painted_texts(&harness, row).contains(&"1".to_owned()),
+        "count cut off"
+    );
+    harness.get_by_label(&long).hover();
+    harness.run();
+    assert!(
+        harness.query_all_by_label(&long).count() >= 2,
+        "no tooltip with the full name"
+    );
+}
+
+#[test]
+fn should_announce_the_note_count_of_a_folder_in_its_description() {
+    let f = open_fixture();
+    let node = f.harness.get_by_label("sub");
+    assert_eq!(
+        node.accesskit_node().description().as_deref(),
+        Some("1 note")
+    );
+}
+
+/// The font size of the first text painted inside `row` that reads `text`.
+fn painted_font_size(harness: &Harness<'static, NeurospaceApp>, text: &str, row: Rect) -> f32 {
+    fn walk(shape: &Shape, text: &str, row: Rect) -> Option<f32> {
+        match shape {
+            Shape::Text(run) if run.galley.text() == text && row.contains(run.pos) => run
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|s| s.format.font_id.size),
+            Shape::Vec(shapes) => shapes.iter().find_map(|inner| walk(inner, text, row)),
+            _ => None,
+        }
+    }
+    let shapes = &harness.output().shapes;
+    shapes
+        .iter()
+        .find_map(|clipped| walk(&clipped.shape, text, row))
+        .unwrap_or_else(|| panic!("no text {text:?} in {row:?}"))
+}
+
+#[test]
+fn should_draw_row_names_and_the_empty_message_at_the_body_size() {
+    let f = open_fixture();
+    let row = f.harness.get_by_label("a").rect();
+    assert_eq!(painted_font_size(&f.harness, "a", row), 13.5);
+    let scratch = tempfile::tempdir().unwrap();
+    let vault = scratch.path().join("empty");
+    fs::create_dir_all(&vault).unwrap();
+    let (mut harness, _dir) = harness(Some(&vault));
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    harness.run();
+    let hint = "No notes yet \u{2014} New note (Ctrl+N)";
+    let rect = harness.get_by_label(hint).rect();
+    assert_eq!(painted_font_size(&harness, hint, rect), 13.5);
 }

@@ -289,17 +289,18 @@ impl Workspace {
     /// `InvalidInput` for a blank name, `InvalidPath` for a name the path rules refuse, or what
     /// `create` returns.
     pub fn create_folder(&mut self, name: &str) -> Result<NotePath> {
-        let folder = name.trim().trim_matches('/');
+        // Only a trailing `/` is forgiven: a leading one is an absolute path and `NotePath` refuses it.
+        let folder = name.trim().trim_end_matches('/');
         if folder.is_empty() {
             return Err(CoreError::InvalidInput("a folder needs a name".into()));
         }
         let mut taken = CoreError::AlreadyExists(format!("{folder}/Untitled.md"));
         for number in 1..=UNTITLED_ATTEMPTS {
             let file = match number {
-                1 => "Untitled".to_owned(),
-                n => format!("Untitled ({n})"),
+                1 => "Untitled.md".to_owned(),
+                n => format!("Untitled ({n}).md"),
             };
-            match self.create(&file, Some(folder)) {
+            match self.create_at(&format!("{folder}/{file}")) {
                 Err(error @ CoreError::AlreadyExists(_)) => taken = error,
                 done => return done,
             }
@@ -1061,6 +1062,26 @@ mod tests {
             assert!(ws.create_folder(name).is_err(), "{name:?}");
         }
         assert!(!dir.path().join("../out").exists());
+    }
+
+    #[test]
+    fn should_refuse_absolute_reserved_and_backslash_folder_names_without_creating_anything() {
+        let (dir, mut ws) = workspace(&[("a.md", "x")]);
+        for name in ["/etc", "/out", "//x", "CON", "COM1", "a\\b", "..", "a/.."] {
+            assert!(ws.create_folder(name).is_err(), "{name:?}");
+        }
+        let entries: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(entries.len(), 1, "only a.md: {entries:?}");
+        assert!(ws.open_note().is_none());
+    }
+
+    #[test]
+    fn should_accept_a_trailing_slash_in_a_folder_name() {
+        let (_dir, mut ws) = workspace(&[("a.md", "x")]);
+        assert_eq!(
+            ws.create_folder("ideas/").unwrap().as_str(),
+            "ideas/Untitled.md"
+        );
     }
 
     #[test]

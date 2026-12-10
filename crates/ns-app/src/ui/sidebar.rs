@@ -6,23 +6,18 @@ use std::time::Instant;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Id, IdSalt, Key,
-    KeyboardShortcut, Modifiers, Popup, Rect, Response, RichText, Role, ScrollArea, SetOpenCommand,
-    Stroke, TextEdit, TextStyle, Ui, WidgetInfo, vec2,
+    KeyboardShortcut, Margin, Modifiers, Popup, Rect, Response, RichText, Role, ScrollArea,
+    SetOpenCommand, Stroke, TextEdit, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ns_core::NotePath;
 
 use crate::state::tree_rows::{RowKind, TreeRow, visible_rows};
-use crate::state::{FilesPanel, NoteAction, SearchBox, Workspace};
+use crate::state::{FilesPanel, NoteAction, SearchBox, Workspace, counted};
 use crate::ui::theme::{self, Palette, Rgba, TypeScale, glyphs};
 use crate::ui::top_bar;
 
 /// Text on the search field's hint and its accessible name.
 const SEARCH_HINT: &str = "Search notes";
-
-/// The narrowest the search field gets before the two buttons move to a row of their own.
-const SEARCH_MIN: f32 = 80.0;
-/// Size of the chevron glyph in a row.
-const CHEVRON_SIZE: f32 = 12.0;
 
 const RENAME_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F2);
 const DELETE_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
@@ -40,7 +35,8 @@ pub fn search_field_id() -> Id {
 ///
 /// Its accessible label is the concatenated text, so words, not colour, carry the meaning.
 pub fn row_button(ui: &mut Ui, parts: &[(&str, Rgba)]) -> Response {
-    let font = TextStyle::Button.resolve(ui.style());
+    let mut font = TextStyle::Button.resolve(ui.style());
+    font.size = TypeScale::BODY;
     let mut job = LayoutJob::default();
     for (text, color) in parts {
         let format = TextFormat::simple(font.clone(), color.to_color32());
@@ -82,11 +78,11 @@ pub fn show(
 /// buttons take a row under the field, so nothing overlaps at any zoom.
 fn header(ui: &mut Ui, search: &mut SearchBox) -> Option<NoteAction> {
     let gap = ui.spacing().item_spacing.x;
-    // Three gaps: the field's own frame margin counts as one; with two the panel grows each frame.
-    let buttons = 2.0 * theme::BAR_BUTTON + 3.0 * gap;
-    if ui.available_width() >= SEARCH_MIN + buttons {
+    let buttons = 2.0 * theme::BAR_BUTTON + 2.0 * gap;
+    if ui.available_width() >= theme::SEARCH_MIN + buttons {
         let row = ui.horizontal(|ui| {
-            let width = ui.available_width() - buttons;
+            // The field's frame adds its margin to the width asked for; leave room for it.
+            let width = ui.available_width() - buttons - 2.0 * f32::from(theme::SEARCH_MARGIN);
             search_field(ui, search, width);
             header_buttons(ui)
         });
@@ -112,6 +108,7 @@ fn search_field(ui: &mut Ui, search: &mut SearchBox, width: f32) {
     let field = TextEdit::singleline(&mut search.text)
         .id(search_field_id())
         .hint_text(SEARCH_HINT)
+        .margin(Margin::symmetric(theme::SEARCH_MARGIN, 2))
         .desired_width(width);
     ui.add(field).accessible_name(SEARCH_HINT);
 }
@@ -138,7 +135,8 @@ fn tree_view(
     let rows = visible_rows(workspace.tree(), expanded);
     if rows.is_empty() {
         let hint = "No notes yet \u{2014} New note (Ctrl+N)";
-        ui.label(RichText::new(hint).color(p.text_secondary.to_color32()));
+        let hint = RichText::new(hint).size(TypeScale::BODY);
+        ui.label(hint.color(p.text_secondary.to_color32()));
         return None;
     }
     let selected = workspace.open_note().map(|open| &open.path);
@@ -159,12 +157,8 @@ fn tree_view(
     outcome.action
 }
 
-fn draw_rows(
-    ui: &mut Ui,
-    p: &Palette,
-    rows: &[TreeRow],
-    selected: Option<&NotePath>,
-) -> RowsOutcome {
+/// Hover, selection and focus fills of the rows are rounded.
+fn round_row_fills(ui: &mut Ui) {
     let radius = CornerRadius::same(theme::TREE_ROW_RADIUS);
     let widgets = &mut ui.visuals_mut().widgets;
     for state in [
@@ -175,6 +169,15 @@ fn draw_rows(
     ] {
         state.corner_radius = radius;
     }
+}
+
+fn draw_rows(
+    ui: &mut Ui,
+    p: &Palette,
+    rows: &[TreeRow],
+    selected: Option<&NotePath>,
+) -> RowsOutcome {
+    round_row_fills(ui);
     let mut outcome = RowsOutcome::default();
     for row in rows {
         let indent = ui.spacing().indent;
@@ -196,7 +199,7 @@ fn draw_rows(
 /// One 1 px hairline per ancestor level, under the chevron of that ancestor's folder row.
 fn paint_guides(ui: &Ui, p: &Palette, row: Rect, depth: usize) {
     let spacing = ui.spacing();
-    let stroke = Stroke::new(1.0, p.hairline.to_color32());
+    let stroke = Stroke::new(1.0, p.guide.to_color32());
     for level in 0..depth {
         let x = row.left()
             + level as f32 * spacing.indent
@@ -261,7 +264,7 @@ fn name_button<'a>(
     let mut atoms = Atoms::new((
         Atom::custom(slots.chevron, vec2(side, side)),
         Atom::custom(slots.icon, vec2(TypeScale::ICON, TypeScale::ICON)),
-        name.atom_shrink(true),
+        RichText::new(name).size(TypeScale::BODY).atom_shrink(true),
         Atom::grow(),
     ));
     if let Some(count) = count {
@@ -303,16 +306,21 @@ fn folder_row(ui: &mut Ui, p: &Palette, info: &FolderInfo) -> Option<RowEvent> {
     paint_glyph(
         ui,
         shown.rect(slots.chevron),
-        (chevron, CHEVRON_SIZE),
+        (chevron, theme::TREE_CHEVRON),
         secondary,
     );
     paint_glyph(ui, shown.rect(slots.icon), (folder, TypeScale::ICON), color);
+    folder_event(response, info.path)
+}
+
+/// A click toggles the folder; its menu offers a new note inside it.
+fn folder_event(response: &Response, path: &str) -> Option<RowEvent> {
     let mut event = response
         .clicked()
-        .then(|| RowEvent::Toggle(info.path.to_owned()));
+        .then(|| RowEvent::Toggle(path.to_owned()));
     row_menu(response, |ui| {
         if ui.button("New note here…").clicked() {
-            event = Some(RowEvent::Act(NoteAction::NewIn(info.path.to_owned())));
+            event = Some(RowEvent::Act(NoteAction::NewIn(path.to_owned())));
             ui.close();
         }
     });
@@ -327,7 +335,7 @@ fn folder_a11y(ui: &Ui, response: &Response, info: &FolderInfo) {
     response.widget_info(|| WidgetInfo::labeled(Role::DisclosureTriangle, true, name));
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_expanded(info.expanded);
-        node.set_description(format!("{} notes", info.notes));
+        node.set_description(counted(info.notes, "note", "notes"));
     });
 }
 
@@ -406,7 +414,8 @@ fn return_focus_when_closed(response: &Response, open: bool) {
 
 fn results_view(ui: &mut Ui, p: &Palette, search: &SearchBox) -> Option<NoteAction> {
     if search.has_answer() && search.hits().is_empty() {
-        ui.label(RichText::new("No notes found").color(p.text_secondary.to_color32()));
+        let none = RichText::new("No notes found").size(TypeScale::BODY);
+        ui.label(none.color(p.text_secondary.to_color32()));
     }
     let mut action = None;
     for hit in search.hits() {

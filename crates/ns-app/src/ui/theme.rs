@@ -20,6 +20,13 @@ pub const BAR_BUTTON: f32 = 28.0;
 pub const CARD_PAD: f32 = 8.0;
 /// Height of a row of the file tree.
 pub const TREE_ROW: f32 = 28.0;
+/// Size of the chevron glyph in a file tree row.
+pub const TREE_CHEVRON: f32 = 12.0;
+/// The narrowest the sidebar's search field gets before the two buttons move to their own row.
+pub const SEARCH_MIN: f32 = 80.0;
+/// Horizontal margin inside the search field, on each side. The field's frame adds it to the
+/// width asked for, so the header takes it off the width it hands out.
+pub const SEARCH_MARGIN: i8 = 4;
 /// Corner radius of a file tree row's hover and selection fill.
 pub const TREE_ROW_RADIUS: u8 = 8;
 /// Height of a segment of the view control and of the sync pill, in points.
@@ -147,6 +154,9 @@ pub struct Palette {
     pub hover: Rgba,
     /// Fill of the selected item.
     pub selection: Rgba,
+    /// The 1 px indentation guides of the file tree: at least 1.5 : 1 on the glass (decorative, the
+    /// indent carries the structure too).
+    pub guide: Rgba,
     /// Links drawn in the graph: at least 3 : 1 against the document surface (WCAG 1.4.11).
     pub edge: Rgba,
     /// Top of the simulated backdrop gradient.
@@ -198,6 +208,7 @@ fn light(glass_alpha: u8) -> Palette {
         warning: rgba(0x66, 0x42, 0x00, 255),
         danger: rgba(0x9A, 0x1B, 0x15, 255),
         hairline: rgba(255, 255, 255, 89),
+        guide: rgba(0, 0, 0, 64),
         highlight: rgba(255, 255, 255, 128),
         hover: rgba(0, 0, 0, 15),
         selection: SELECTION,
@@ -222,6 +233,7 @@ fn dark(glass_alpha: u8) -> Palette {
         warning: rgba(0xF0, 0xC0, 0x60, 255),
         danger: rgba(0xFF, 0xB8, 0xB0, 255),
         hairline: rgba(255, 255, 255, 20),
+        guide: rgba(255, 255, 255, 51),
         highlight: rgba(255, 255, 255, 26),
         hover: rgba(255, 255, 255, 15),
         selection: SELECTION,
@@ -1003,6 +1015,19 @@ mod tests {
             for (name, colour) in graphics {
                 let what = format!("{theme:?} {material:?}: {name} on hover over {surface}");
                 assert_contrast(&what, colour, below, 3.0);
+            }
+        }
+    }
+
+    #[test]
+    fn should_keep_the_indentation_guides_visible_on_glass_in_every_theme_and_material() {
+        for theme in THEMES {
+            for material in MATERIALS {
+                let p = palette(theme, material);
+                for (surface, glass) in glass_surfaces(&p, material) {
+                    let what = format!("{theme:?} {material:?}: guide over {surface}");
+                    assert_contrast(&what, composite(p.guide, glass), glass, 1.5);
+                }
             }
         }
     }

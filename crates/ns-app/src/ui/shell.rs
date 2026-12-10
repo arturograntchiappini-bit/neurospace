@@ -17,7 +17,7 @@ use crate::ui::theme::{self, DOCUMENT_PADDING, GUTTER, Palette, glyphs};
 use crate::ui::top_bar::{self, Density, VaultChoice};
 
 /// A side panel never takes more than this fraction of the window width.
-const SIDE_PANEL_MAX_FRACTION: f32 = 0.3;
+pub const SIDE_PANEL_MAX_FRACTION: f32 = 0.3;
 const GAP: i8 = GUTTER as i8;
 const PADDING_X: i8 = 12;
 const PADDING_Y: i8 = 8;
