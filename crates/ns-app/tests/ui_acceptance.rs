@@ -220,6 +220,13 @@ impl SyncControl for QuietControl {
     fn invite(&mut self) -> Result<String, String> {
         Ok("ns1/FAKE-TICKET".to_owned())
     }
+    fn invite_code(&mut self) -> Result<(String, std::time::Instant), String> {
+        Err("not used".into())
+    }
+    fn invite_state(&mut self) -> Option<ns_sync::InviteState> {
+        None
+    }
+    fn cancel_invite(&mut self) {}
     fn join(&mut self, _ticket: &str) -> Result<(), String> {
         Ok(())
     }
@@ -268,7 +275,7 @@ fn should_open_sync_window() {
     f.harness.get_by_label("Sync").click();
     f.harness.run();
     f.harness.get_by_label("Sync is off");
-    f.harness.get_by_label("Create invite");
+    f.harness.get_by_label("Create invite code");
 }
 
 #[test]

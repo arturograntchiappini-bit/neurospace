@@ -4,6 +4,8 @@
 mod common;
 
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,12 +15,13 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use ns_app::app::{AppOptions, NeurospaceApp};
 use ns_app::state::settings::Settings;
 use ns_app::state::sync_panel::{EngineStatus, StartOutcome, SyncControl};
-use ns_sync::{BlockedNote, NetMode, PeerStatus, Status};
+use ns_sync::{BlockedNote, InviteState, NetMode, PeerStatus, Status};
 use tempfile::TempDir;
 
 use common::{harness_for, run_until};
 
 const TICKET: &str = "ns1/FAKE-TICKET";
+const CODE: &str = "4821-tiger-lamp";
 const DEADLINE: Duration = Duration::from_secs(10);
 
 struct FakeControl {
@@ -28,6 +31,10 @@ struct FakeControl {
     invite_delay: Duration,
     status: Option<Status>,
     mode: NetMode,
+    /// What the invite is doing; a test changes it while the window is open.
+    invite_state: Arc<Mutex<InviteState>>,
+    cancels: Arc<AtomicUsize>,
+    tickets: Arc<AtomicUsize>,
 }
 
 impl FakeControl {
@@ -39,6 +46,9 @@ impl FakeControl {
             invite_delay: Duration::ZERO,
             status: None,
             mode: NetMode::Internet,
+            invite_state: Arc::new(Mutex::new(InviteState::Waiting)),
+            cancels: Arc::new(AtomicUsize::new(0)),
+            tickets: Arc::new(AtomicUsize::new(0)),
         }
     }
 }
@@ -54,8 +64,23 @@ impl SyncControl for FakeControl {
     }
 
     fn invite(&mut self) -> Result<String, String> {
+        self.tickets.fetch_add(1, Ordering::SeqCst);
         thread::sleep(self.invite_delay);
         Ok(TICKET.to_owned())
+    }
+
+    fn invite_code(&mut self) -> Result<(String, Instant), String> {
+        thread::sleep(self.invite_delay);
+        let expires = Instant::now() + Duration::from_secs(600);
+        Ok((CODE.to_owned(), expires))
+    }
+
+    fn invite_state(&mut self) -> Option<InviteState> {
+        Some(self.invite_state.lock().unwrap().clone())
+    }
+
+    fn cancel_invite(&mut self) {
+        self.cancels.fetch_add(1, Ordering::SeqCst);
     }
 
     fn join(&mut self, _ticket: &str) -> Result<(), String> {
@@ -152,8 +177,8 @@ fn should_open_sync_window_and_show_sync_off() {
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
     harness.get_by_label("Sync is off");
-    harness.get_by_label("Create invite");
-    harness.get_by_label("Paste a ticket");
+    harness.get_by_label("Create invite code");
+    harness.get_by_label("Paste an invite code or ticket");
     harness.get_by_label("Internet");
     harness.get_by_label("LAN only");
     assert!(harness.query_by_label("Turn sync off").is_none());
@@ -164,11 +189,11 @@ fn should_close_sync_window_with_escape() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite");
+    harness.get_by_label("Create invite code");
     harness.key_press(Key::Escape);
     harness.step();
     harness.step();
-    assert!(harness.query_by_label("Create invite").is_none());
+    assert!(harness.query_by_label("Create invite code").is_none());
 }
 
 #[test]
@@ -176,12 +201,21 @@ fn should_show_ticket_after_create_invite() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite").click();
+    harness.get_by_label("Create invite code").click();
+    wait_for_label(&mut harness, "Copy code");
+    harness.get_by_label("Show QR and full ticket").click();
     wait_for_label(&mut harness, "Copy ticket");
     let field = harness.get_by_label("Invite ticket");
     assert_eq!(field.accesskit_node().value().as_deref(), Some(TICKET));
     harness.get_by_label("Anyone with this ticket can join your notes. Share it privately.");
     harness.get_by_label("Turn sync off");
+    let ctx = harness.ctx.clone();
+    let named = |name: &str| {
+        let manager = ctx.tex_manager();
+        let manager = manager.read();
+        manager.allocated().any(|(_, meta)| meta.name == name)
+    };
+    assert!(named("ns-qr"));
 }
 
 #[test]
@@ -191,17 +225,17 @@ fn should_disable_buttons_while_busy() {
     let (mut harness, _dir) = open_with(control);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite").click();
+    harness.get_by_label("Create invite code").click();
     wait_for_label(&mut harness, "Creating invite…");
     let disabled = |harness: &Harness<'static, NeurospaceApp>, label: &str| {
         let node = harness.get_by_label(label);
         node.accesskit_node().is_disabled()
     };
-    assert!(disabled(&harness, "Create invite"));
+    assert!(disabled(&harness, "Create invite code"));
     assert!(disabled(&harness, "LAN only"));
-    wait_for_label(&mut harness, "Copy ticket");
+    wait_for_label(&mut harness, "Copy code");
     harness.step();
-    assert!(!disabled(&harness, "Create invite"));
+    assert!(!disabled(&harness, "Create invite code"));
     assert!(harness.query_by_label("Creating invite…").is_none());
 }
 
@@ -220,8 +254,8 @@ fn should_show_read_only_status_when_handled_elsewhere() {
     harness.get_by_label("offline");
     harness.get_by_label("Broken.md: blocked (not valid UTF-8)");
     for hidden in [
-        "Create invite",
-        "Paste a ticket",
+        "Create invite code",
+        "Paste an invite code or ticket",
         "Join",
         "Turn sync off",
         "LAN only",
@@ -242,7 +276,9 @@ fn should_offer_turn_sync_off_when_the_engine_failed_to_start() {
     wait_for_label(&mut harness, "Sync error");
     open_window(&mut harness);
     harness.get_by_label("Sync is not running: state is corrupt");
-    harness.get_by_label("Turn sync off").click();
+    // kittest's pointer click lands ~13 px off this button once the QR header is in the window
+    // (the accesskit rect and the drawn rect disagree); the accesskit action is exact.
+    harness.get_by_label("Turn sync off").click_accesskit();
     wait_for_label(&mut harness, "Sync off");
 }
 
@@ -266,9 +302,111 @@ fn should_not_animate_a_spinner_when_reduce_motion_is_on() {
     let (mut harness, _dir) = open_with_settings(control, settings);
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Create invite").click();
+    harness.get_by_label("Create invite code").click();
     wait_for_label(&mut harness, "Creating invite…");
     // `run` fails when the page keeps asking for frames, as a spinning spinner does.
     harness.run();
     harness.get_by_label("Creating invite…");
+}
+
+fn open_invite(control: FakeControl) -> (Harness<'static, NeurospaceApp>, TempDir) {
+    let (mut harness, dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    harness.get_by_label("Create invite code").click();
+    wait_for_label(&mut harness, "Copy code");
+    (harness, dir)
+}
+
+#[test]
+fn should_show_code_and_countdown_after_create_invite_code() {
+    let (harness, _dir) = open_invite(FakeControl::off());
+    harness.get_by_label(CODE);
+    harness.get_by_label("Waiting…");
+    harness.get_by_label_contains("Expires in 9:5");
+    harness.get_by_label("Cancel");
+    // The window state: sync turned on by the invite.
+    harness.get_by_label("Sync is on");
+}
+
+fn wait_after_state(state: InviteState, shown: &str) {
+    let control = FakeControl::off();
+    *control.invite_state.lock().unwrap() = state;
+    let (mut harness, _dir) = open_invite(control);
+    wait_for_label(&mut harness, shown);
+}
+
+#[test]
+fn should_show_the_wrong_attempt_message() {
+    wait_after_state(
+        InviteState::WrongCode,
+        "Someone tried a wrong code; the invite was cancelled. Create a new one.",
+    );
+}
+
+#[test]
+fn should_show_joined() {
+    wait_after_state(InviteState::Joined, "Joined ✓");
+}
+
+#[test]
+fn should_show_expired() {
+    wait_after_state(
+        InviteState::Expired,
+        "The invite expired. Create a new one.",
+    );
+}
+
+#[test]
+fn should_cancel_the_invite_when_the_window_closes() {
+    let control = FakeControl::off();
+    let cancels = control.cancels.clone();
+    let (mut harness, _dir) = open_invite(control);
+    harness.key_press(Key::Escape);
+    let deadline = Instant::now() + DEADLINE;
+    while cancels.load(Ordering::SeqCst) == 0 {
+        harness.step();
+        assert!(Instant::now() < deadline, "the invite was not cancelled");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn should_cancel_the_invite_with_the_cancel_button() {
+    let control = FakeControl::off();
+    let cancels = control.cancels.clone();
+    let (mut harness, _dir) = open_invite(control);
+    harness.get_by_label("Cancel").click();
+    harness.step();
+    harness.step();
+    assert!(harness.query_by_label("Copy code").is_none());
+    let deadline = Instant::now() + DEADLINE;
+    while cancels.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the invite was not cancelled");
+        harness.step();
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn should_not_ask_for_a_ticket_again_after_turning_sync_off_with_the_qr_section_open() {
+    let control = FakeControl::off();
+    let tickets = control.tickets.clone();
+    let (mut harness, _dir) = open_with(control);
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    harness.get_by_label("Show QR and full ticket").click();
+    wait_for_label(&mut harness, "Copy ticket");
+    // With the QR section open the window scrolls: bring the button into view, as a user would.
+    harness.get_by_label("Turn sync off").scroll_to_me();
+    harness.step();
+    harness.step();
+    harness.get_by_label("Turn sync off").click_accesskit();
+    wait_for_label(&mut harness, "Sync is off");
+    for _ in 0..40 {
+        harness.step();
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(tickets.load(Ordering::SeqCst), 1);
+    assert!(harness.query_by_label("Copy ticket").is_none());
 }

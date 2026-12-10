@@ -14,7 +14,7 @@ fn decode() -> Result<IconData, String> {
 /// The window and taskbar icon; `None` (after a note on stderr) when the logo cannot be decoded.
 pub fn window_icon() -> Option<IconData> {
     decode()
-        .inspect_err(|error| eprintln!("neurospace: no window icon: {error}"))
+        .inspect_err(|error| crate::log::record(&format!("no window icon: {error}")))
         .ok()
 }
 

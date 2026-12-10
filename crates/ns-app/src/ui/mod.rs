@@ -6,6 +6,7 @@ pub mod graph_view;
 pub mod inspector;
 pub mod logo;
 pub mod menu;
+pub mod qr;
 pub mod quick_open;
 pub mod shell;
 pub mod sidebar;

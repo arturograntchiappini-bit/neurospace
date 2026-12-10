@@ -7,6 +7,7 @@ use clap::Parser;
 use eframe::egui::ViewportBuilder;
 use ns_app::APP_ID;
 use ns_app::app::{AppOptions, NeurospaceApp};
+use ns_app::log;
 use ns_app::ui::logo;
 
 /// Neurospace: Markdown notes with links, graph and peer-to-peer sync.
@@ -46,10 +47,11 @@ fn main() -> ExitCode {
     let options = match options(Cli::parse()) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("neurospace: {error}");
+            log::record(&error.to_string());
             return ExitCode::FAILURE;
         }
     };
+    log::init(options.state_base.join("neurospace.log"));
     let created = Box::new(move |cc: &eframe::CreationContext<'_>| {
         let mut app = NeurospaceApp::new(&cc.egui_ctx, options);
         app.sync_material(cc, cc.egui_ctx.theme());
@@ -58,7 +60,7 @@ fn main() -> ExitCode {
     match eframe::run_native("Neurospace", native_options(), created) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("neurospace: {error}");
+            log::record(&error.to_string());
             ExitCode::FAILURE
         }
     }

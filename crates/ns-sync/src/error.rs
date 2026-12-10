@@ -20,6 +20,28 @@ pub enum SyncError {
     /// A pairing ticket does not parse.
     #[error("invalid ticket: {0}")]
     InvalidTicket(String),
+    /// A short invite code does not parse. The message never repeats what was typed.
+    #[error("invalid invite code: {0}")]
+    InvalidCode(String),
+    /// The peer proved it does not know the invite code (or the other side gave up on a wrong one).
+    #[error(
+        "the invite code is wrong; that invite is now cancelled, ask the other device for a new code"
+    )]
+    InviteWrongCode,
+    /// Nobody answered to this invite code within the dial window.
+    #[error(
+        "no invite found for this code; if the other device is on another network, both must use Internet mode"
+    )]
+    InviteNotFound,
+    /// The invite is past its lifetime.
+    #[error("the invite expired")]
+    InviteExpired,
+    /// The other device sent nothing, so the invite attempt was not spent.
+    #[error("the other device sent nothing")]
+    InviteNoAttempt,
+    /// The invite exchange failed; the message never carries a ticket, code or key.
+    #[error("invite failed: {0}")]
+    Invite(String),
     /// The engine lock of this vault is held by another process.
     #[error("another sync engine is already running for this vault")]
     AlreadyRunning,
@@ -67,6 +89,13 @@ pub type Result<T> = std::result::Result<T, SyncError>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_tell_the_joiner_that_a_wrong_code_cancels_the_invite() {
+        let text = SyncError::InviteWrongCode.to_string();
+        assert!(text.contains("cancelled"), "{text}");
+        assert!(text.contains("new code"), "{text}");
+    }
 
     #[test]
     fn should_tell_how_to_get_out_when_the_marker_is_missing() {

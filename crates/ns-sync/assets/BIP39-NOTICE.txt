@@ -1,0 +1,3 @@
+bip39-english.txt is the BIP-0039 English wordlist (2048 words), copied unchanged
+from the bitcoin/bips repository:
+https://raw.githubusercontent.com/bitcoin/bips/master/bip-0039/english.txt

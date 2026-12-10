@@ -209,7 +209,7 @@ fn should_report_engine_not_running() {
 #[test]
 fn should_reject_a_malformed_ticket() {
     let a = untouched_device();
-    let (code, stdout, stderr) = ns_with_state(&a, &["sync", "join", "nonsense"]);
+    let (code, stdout, stderr) = ns_with_state(&a, &["sync", "join", "ns1/nonsense"]);
     assert_eq!((code, stdout.as_str()), (1, ""));
     assert!(stderr.contains("invalid ticket"), "{stderr}");
     assert_eq!(
@@ -367,4 +367,85 @@ fn a_secret(device: &Device) -> [u8; 32] {
         .secret()
         .unwrap()
         .unwrap()
+}
+
+#[test]
+fn invite_code_should_refuse_without_a_running_engine() {
+    let a = device(Some(LAN_CONFIG));
+    let (code, stdout, stderr) = ns_with_state(&a, &["sync", "invite", "--code"]);
+    assert_eq!(code, 1);
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("start `ns sync run`"), "{stderr}");
+}
+
+#[test]
+fn join_should_accept_a_code_shaped_argument_and_fail_cleanly() {
+    let a = device(Some(LAN_CONFIG));
+    let mut run = command(&a, &["sync", "join", "0000-abandon-ability"]);
+    let output = run.env("NS_REDEEM_TIMEOUT_MS", "1500").output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("no invite found"), "{stderr}");
+    assert!(!a.state.join("secret").exists());
+}
+
+#[test]
+fn join_should_reject_a_malformed_code_without_network() {
+    let a = untouched_device();
+    let (code, _, stderr) = ns_with_state(&a, &["sync", "join", "12-x"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("invalid invite code"), "{stderr}");
+    assert!(!a.state.exists());
+}
+
+/// Kills the child when dropped, so a failing assertion leaves no invite waiting.
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts `ns sync invite --code`; returns the process, its first JSON line and the addresses it
+/// listens on.
+fn start_invite(device: &Device) -> (KillOnDrop, Value, String) {
+    use std::io::{BufRead, BufReader};
+    let mut invite = KillOnDrop(
+        command(device, &["--json", "sync", "invite", "--code"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut first = String::new();
+    let stdout = invite.0.stdout.take().unwrap();
+    BufReader::new(stdout).read_line(&mut first).unwrap();
+    let mut lines = BufReader::new(invite.0.stderr.take().unwrap()).lines();
+    let hints = loop {
+        let line = lines.next().unwrap().unwrap();
+        if let Some(hints) = line.strip_prefix("invite listening on ") {
+            break hints.to_owned();
+        }
+    };
+    (invite, serde_json::from_str(&first).unwrap(), hints)
+}
+
+#[test]
+fn invite_code_and_join_should_pair_two_vaults() {
+    let (a, b) = (device(Some(LAN_CONFIG)), device(Some(LAN_CONFIG)));
+    let _engine_a = Engine::spawn(&a);
+    let status = wait_for_status(&a);
+    let (mut invite, first, hints) = start_invite(&a);
+    assert_eq!(first["expires_in_secs"], json!(600));
+    let code = first["code"].as_str().unwrap();
+    let mut join = command(&b, &["sync", "join", code]);
+    let joined = join.env("NS_INVITE_HINTS", &hints).output().unwrap();
+    assert_eq!(joined.status.code(), Some(0), "{joined:?}");
+    assert!(invite.0.wait().unwrap().success());
+    let peers = StateDir::at(&b.state).unwrap().peers().unwrap();
+    let inviter = status["device_id"].as_str().unwrap();
+    assert!(peers.iter().any(|peer| peer.id == inviter));
 }

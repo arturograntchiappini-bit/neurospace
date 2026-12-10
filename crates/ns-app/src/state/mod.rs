@@ -3,6 +3,7 @@
 pub mod graph_layout;
 pub mod graph_viewport;
 pub mod jobs;
+pub mod join_flow;
 pub mod markup;
 pub mod notice;
 pub mod panels;

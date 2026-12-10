@@ -5,12 +5,15 @@
 
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ns_sync::{
-    EngineHandle, NetConfig, NetMode, Result, StateDir, Status, SyncError, Ticket, control,
-    start_engine, unix_now,
+    EngineHandle, InviteCode, InviteHost, InviteInput, InvitePayload, InviteState, NetConfig,
+    NetMode, REDEEM_TIMEOUT, RedeemOptions, Result, StateDir, Status, SyncError, Ticket, control,
+    parse_invite_input, redeem, start_engine, unix_now, vault_display_name,
 };
 
+use crate::log;
 use crate::state::sync_panel::{EngineStatus, StartOutcome, SyncControl};
 
 /// How an engine is started; a test replaces it so that no engine or network is needed.
@@ -30,6 +33,8 @@ pub struct EngineControl {
     engine_expected: bool,
     /// The last status read from the file; stands in when a later read fails.
     last_status: Option<Status>,
+    /// The invite that waits for another device; dropping it stops its temporary endpoint.
+    invite: Option<InviteHost>,
 }
 
 impl EngineControl {
@@ -50,6 +55,7 @@ impl EngineControl {
             start,
             engine_expected: false,
             last_status: None,
+            invite: None,
         })
     }
 
@@ -111,8 +117,44 @@ impl EngineControl {
         }
     }
 
+    /// The engine's ticket and the invite host built on it; the host is kept in `self.invite`.
+    fn start_invite(
+        &mut self,
+        config: &NetConfig,
+    ) -> std::result::Result<(String, Instant), String> {
+        let ticket = self.with_engine(EngineHandle::invite)?;
+        let payload = InvitePayload {
+            ticket: ticket.parse().map_err(text)?,
+            vault_name: vault_display_name(&self.vault_root),
+        };
+        let (host, code) = InviteHost::start(payload, config).map_err(text)?;
+        let expires = host.expires_at();
+        self.invite = Some(host);
+        Ok((code.to_string(), expires))
+    }
+
+    /// Asks the inviter for its ticket; blocks up to `REDEEM_TIMEOUT`.
+    fn redeem_code(&self, code: &InviteCode) -> std::result::Result<Ticket, String> {
+        let options = RedeemOptions {
+            config: self.state.config().map_err(text)?,
+            hints: Vec::new(),
+            timeout: REDEEM_TIMEOUT,
+        };
+        match redeem(code, &options) {
+            Ok(payload) => {
+                log::record("invite redeemed");
+                Ok(payload.ticket)
+            }
+            Err(error) => {
+                log::record(&format!("redeem failed: {error}"));
+                Err(text(error))
+            }
+        }
+    }
+
     /// Ends our engine and waits for it; says nothing about whether that was asked for.
     fn halt(&mut self) {
+        self.cancel_invite();
         if let Some(engine) = self.handle.take() {
             // A panicked engine thread has nothing left to stop.
             let _ = engine.shutdown();
@@ -144,13 +186,45 @@ impl SyncControl for EngineControl {
         self.with_engine(EngineHandle::invite)
     }
 
-    fn join(&mut self, ticket: &str) -> std::result::Result<(), String> {
-        // Parsed before anything starts: a mistyped ticket must not bring the network up.
-        let ticket: Ticket = ticket.parse().map_err(text)?;
+    fn invite_code(&mut self) -> std::result::Result<(String, Instant), String> {
+        self.cancel_invite();
+        // Read before anything starts: an unreadable config must not bring the engine up.
+        let config = self.state.config().map_err(text)?;
+        let started_here = self.running().is_none();
+        let made = self.start_invite(&config);
+        if started_here && made.is_err() {
+            // No engine may run behind a window that shows no invite.
+            self.stop();
+        }
+        made
+    }
+
+    fn invite_state(&mut self) -> Option<InviteState> {
+        let state = self.invite.as_ref()?.state();
+        if state != InviteState::Waiting {
+            // The invite is over: its endpoint stops now, the window keeps the last word.
+            self.invite = None;
+        }
+        Some(state)
+    }
+
+    fn cancel_invite(&mut self) {
+        if let Some(mut host) = self.invite.take() {
+            host.cancel();
+        }
+    }
+
+    fn join(&mut self, input: &str) -> std::result::Result<(), String> {
+        // Parsed before anything starts: a mistyped code or ticket must not bring the network up.
+        let ticket = match parse_invite_input(input).map_err(text)? {
+            InviteInput::Ticket(ticket) => ticket,
+            InviteInput::Code(code) => self.redeem_code(&code)?,
+        };
         self.with_engine(|engine| engine.join(&ticket.to_string()))
     }
 
     fn leave(&mut self) -> std::result::Result<(), String> {
+        self.cancel_invite();
         let Some(engine) = self.running() else {
             return control::leave(&self.state).map(drop).map_err(text);
         };
@@ -286,7 +360,7 @@ mod tests {
         }
         let (mut control, _dir) = control_with(counting_start);
         let error = control.join("garbage").unwrap_err();
-        assert!(error.contains("invalid ticket"), "{error}");
+        assert!(error.contains("invalid"), "{error}");
         assert_eq!(STARTS.load(Ordering::SeqCst), 0);
         assert!(!control.configured());
     }
@@ -310,6 +384,54 @@ mod tests {
         let error = control.invite().unwrap_err();
         assert!(error.contains("no engine in this test"), "{error}");
         assert_eq!(control.status(), EngineStatus::Unknown);
+    }
+
+    fn waiting_invite() -> InviteHost {
+        let payload = InvitePayload {
+            ticket: Ticket {
+                device_id: [1; 32],
+                secret: [2; 32],
+                addrs: Vec::new(),
+            },
+            vault_name: "Vault".into(),
+        };
+        let config = NetConfig {
+            mode: NetMode::Lan,
+            ..NetConfig::default()
+        };
+        InviteHost::start(payload, &config).unwrap().0
+    }
+
+    #[test]
+    fn should_drop_the_waiting_invite_when_stopping() {
+        let (mut control, _dir) = control();
+        control.invite = Some(waiting_invite());
+        assert_eq!(control.invite_state(), Some(InviteState::Waiting));
+        control.stop();
+        assert!(control.invite.is_none());
+        assert_eq!(control.invite_state(), None);
+    }
+
+    #[test]
+    fn should_drop_the_waiting_invite_when_leaving() {
+        let (mut control, dir) = control();
+        state_of(&dir).save_secret(&[7; 32]).unwrap();
+        control.invite = Some(waiting_invite());
+        control.leave().unwrap();
+        assert!(control.invite.is_none());
+    }
+
+    #[test]
+    fn should_not_start_the_engine_for_an_invite_when_the_config_is_unreadable() {
+        static STARTS: AtomicUsize = AtomicUsize::new(0);
+        fn counting_start(root: &Path, state: StateDir) -> Result<EngineHandle> {
+            STARTS.fetch_add(1, Ordering::SeqCst);
+            refuse_to_start(root, state)
+        }
+        let (mut control, dir) = control_with(counting_start);
+        std::fs::write(state_of(&dir).file("config.json"), "{ not json").unwrap();
+        assert!(control.invite_code().is_err());
+        assert_eq!(STARTS.load(Ordering::SeqCst), 0);
     }
 
     fn fresh_status(pid: u32) -> ns_sync::Status {

@@ -20,6 +20,8 @@ loro.workspace = true
 tokio = { version = "1", features = ["io-util", "sync", "macros", "rt", "rt-multi-thread", "time"] }
 iroh = "1.4"
 iroh-mdns-address-lookup = "0.6"
+spake2 = "=0.4.0"
+chacha20poly1305 = "0.10.1"
 
 [dev-dependencies]
 tempfile.workspace = true

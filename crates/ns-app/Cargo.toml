@@ -26,6 +26,7 @@ egui_commonmark = { version = "=0.26.0", default-features = false, features = ["
 clap.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
 raw-window-handle = "0.6.2"
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 ns-core = { path = "../ns-core" }
 ns-sync = { path = "../ns-sync" }

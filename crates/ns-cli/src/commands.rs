@@ -24,6 +24,9 @@ pub enum CliError {
     /// The MCP server stopped on a protocol failure.
     #[error("MCP server failed: {0}")]
     Mcp(String),
+    /// A command-level failure with a message made for the user.
+    #[error("{0}")]
+    Message(String),
     /// Sync failed.
     #[error(transparent)]
     Sync(#[from] ns_sync::SyncError),
