@@ -71,14 +71,22 @@ impl CreateForm {
     }
 }
 
-/// Makes `<parent>/<sanitised name>` and returns it. An existing empty folder is accepted;
-/// anything else that exists is refused and left alone. The last component is made with
-/// `create_dir`, so a folder that appears meanwhile is never merged into.
+/// Makes `<parent>/<sanitised name>` and returns it. A name the sanitiser would replace
+/// (reserved, or nothing left of it) is refused. An existing empty folder is reused; a file, a
+/// link or a folder with anything in it is refused and left alone. The last component is made with
+/// `create_dir`, so a folder that appears meanwhile is never written into unless it is empty.
 pub fn create_vault(parent: &Path, name: &str) -> Result<PathBuf, String> {
     if !parent.is_dir() {
         return Err("Choose an existing parent folder.".to_owned());
     }
-    let target = parent.join(sanitize_vault_name(name));
+    let clean = sanitize_vault_name(name);
+    if clean == sanitize_vault_name("") && name.trim() != clean {
+        return Err(format!(
+            "“{}” cannot be used as a folder name.",
+            name.trim()
+        ));
+    }
+    let target = parent.join(clean);
     match fs::create_dir(&target) {
         Ok(()) => Ok(target),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => reuse_empty(&target),
@@ -86,14 +94,22 @@ pub fn create_vault(parent: &Path, name: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Accepts `target` only when it is a real, empty folder (not a link, not a file).
 fn reuse_empty(target: &Path) -> Result<PathBuf, String> {
-    let empty = target.is_dir() && fs::read_dir(target).is_ok_and(|mut it| it.next().is_none());
-    if empty {
+    let shown = target.display();
+    let kind =
+        fs::symlink_metadata(target).map_err(|error| format!("Could not read {shown}: {error}"))?;
+    if kind.file_type().is_symlink() {
+        return Err(format!("{shown} is a link. Pick another name."));
+    }
+    if !kind.is_dir() {
+        return Err(format!("{shown} is a file. Pick another name."));
+    }
+    if fs::read_dir(target).is_ok_and(|mut it| it.next().is_none()) {
         return Ok(target.to_path_buf());
     }
     Err(format!(
-        "{} already exists and is not empty. Pick another name.",
-        target.display()
+        "{shown} already exists and is not empty. Pick another name."
     ))
 }
 
@@ -216,6 +232,38 @@ mod tests {
         assert_eq!(std::fs::read_dir(&full).unwrap().count(), 1);
         std::fs::write(parent.path().join("File"), "x").unwrap();
         assert!(create_vault(parent.path(), "File").is_err());
+    }
+
+    #[test]
+    fn should_refuse_names_the_sanitiser_would_replace() {
+        let parent = tempfile::tempdir().unwrap();
+        for raw in ["CON", "...", "  ", "<>?", "con.txt"] {
+            let error = create_vault(parent.path(), raw).unwrap_err();
+            assert!(error.contains("cannot be used"), "{raw}: {error}");
+        }
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+        let made = create_vault(parent.path(), "a/b").unwrap();
+        assert_eq!(made, parent.path().join("ab"));
+    }
+
+    #[test]
+    fn should_say_when_the_target_is_a_file() {
+        let parent = tempfile::tempdir().unwrap();
+        std::fs::write(parent.path().join("File"), "x").unwrap();
+        let error = create_vault(parent.path(), "File").unwrap_err();
+        assert!(error.contains("is a file"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_refuse_a_link_even_to_an_empty_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        let real = parent.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, parent.path().join("Link")).unwrap();
+        let error = create_vault(parent.path(), "Link").unwrap_err();
+        assert!(error.contains("is a link"), "{error}");
+        assert_eq!(std::fs::read_dir(&real).unwrap().count(), 0);
     }
 
     #[test]

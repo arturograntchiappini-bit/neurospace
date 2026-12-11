@@ -57,6 +57,21 @@ pub const EDITOR_COLUMN_MAX: f32 = 720.0;
 /// text column.
 pub const DOCUMENT_PADDING: i8 = 32;
 
+/// Width of a welcome card in the one-column layout, in points.
+pub const CARD_WIDTH: f32 = 420.0;
+/// Space between welcome cards, in points.
+pub const CARD_GAP: f32 = 16.0;
+/// Padding inside a welcome card, in points.
+pub const CARD_PADDING: i8 = 24;
+/// Side of the logo on the welcome screen, in points.
+pub const LOGO_SIZE: f32 = 96.0;
+/// Window width from which the three welcome cards sit in one row, in points.
+pub const WELCOME_ROW_MIN: f32 = 900.0;
+/// Widest the row of three welcome cards grows, in points.
+pub const WELCOME_ROW_MAX: f32 = 1200.0;
+/// Padding inside every dialog and modal window, in points.
+pub const DIALOG_PADDING: i8 = 20;
+
 /// The type scale of spec 5.1, in points at zoom 1.0.
 pub struct TypeScale;
 

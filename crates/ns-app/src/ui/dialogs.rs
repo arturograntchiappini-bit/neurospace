@@ -7,10 +7,9 @@ use eframe::egui::{
 };
 
 use crate::state::{DialogKind, NoteDialog, Workspace};
-use crate::ui::theme::{self, Palette};
+use crate::ui::theme::{self, Palette, TypeScale};
 
 const DIALOG_WIDTH: f32 = 340.0;
-const DIALOG_PADDING: i8 = 20;
 
 /// The three looks of a dialog button. Enter runs the primary one, Escape cancels, and a
 /// destructive button is never the default.
@@ -52,10 +51,17 @@ fn look(p: &Palette, kind: ButtonKind) -> Look {
     }
 }
 
+/// The outline to draw: none while the button is focused, because a stroke set on it would
+/// replace the style's 2 pt focus ring.
+fn outline(look: &Look, focused: bool) -> Option<Color32> {
+    look.outline.filter(|_| !focused)
+}
+
 /// A dialog button of `kind`; every dialog in the app draws its buttons with this.
 pub fn dialog_button(ui: &mut Ui, p: &Palette, kind: ButtonKind, label: &str) -> Response {
     let look = look(p, kind);
-    let mut text = RichText::new(label);
+    let size = TypeScale::BODY;
+    let mut text = RichText::new(label).size(size);
     if let Some(color) = look.text {
         text = text.color(color);
     }
@@ -63,8 +69,9 @@ pub fn dialog_button(ui: &mut Ui, p: &Palette, kind: ButtonKind, label: &str) ->
     if let Some(fill) = look.fill {
         button = button.fill(fill);
     }
-    if let Some(color) = look.outline {
-        button = button.stroke(Stroke::new(1.0, color));
+    let focused = ui.memory(|memory| memory.has_focus(ui.next_auto_id()));
+    if let Some(color) = outline(&look, focused) {
+        button = button.stroke(Stroke::new(theme::BAR_OUTLINE, color));
     }
     ui.add(button)
 }
@@ -86,7 +93,7 @@ pub fn show(
     let Some(open) = dialog.as_mut() else {
         return false;
     };
-    let frame = theme::document_frame(p).inner_margin(Margin::same(DIALOG_PADDING));
+    let frame = theme::document_frame(p).inner_margin(Margin::same(theme::DIALOG_PADDING));
     let modal = Modal::new(Id::unique("note_dialog"))
         .frame(frame)
         .show(ctx, |ui| contents(ui, p, open));
@@ -170,6 +177,14 @@ mod tests {
 
     use super::*;
     use crate::ui::theme::{Material, palette};
+
+    #[test]
+    fn should_leave_the_focus_ring_alone_when_a_destructive_button_is_focused() {
+        let p = palette(Theme::Light, Material::Mica);
+        let danger = look(&p, ButtonKind::Destructive);
+        assert_eq!(outline(&danger, false), Some(p.danger.to_color32()));
+        assert_eq!(outline(&danger, true), None);
+    }
 
     #[test]
     fn should_style_primary_with_accent_secondary_plain_and_destructive_with_danger() {

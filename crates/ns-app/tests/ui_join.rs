@@ -72,7 +72,7 @@ fn welcome_join_with_a_ticket_should_open_the_new_vault_and_send_join() {
     let parent = dir.path().join("shared");
     harness.state_mut().set_join_fields(TICKET, &parent);
     harness.run();
-    harness.get_by_label("Join").click_accesskit();
+    harness.get_by_label("Join").click();
     run_until(&mut harness, "vault screen", |app| {
         app.screen_name() == "vault"
     });
@@ -101,7 +101,7 @@ fn welcome_join_should_show_the_error_and_stay_usable_when_the_input_is_bad() {
     let parent = dir.path().join("shared");
     harness.state_mut().set_join_fields("not a code", &parent);
     harness.run();
-    harness.get_by_label("Join").click_accesskit();
+    harness.get_by_label("Join").click();
     run_until(&mut harness, "join error", |app| app.join_error().is_some());
     assert_eq!(harness.state().screen_name(), "welcome");
     assert!(!parent.exists());

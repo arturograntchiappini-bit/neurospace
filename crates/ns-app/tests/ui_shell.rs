@@ -323,7 +323,7 @@ fn welcome_should_list_recent_vaults_and_open_one_on_click() {
     let mut harness = harness_from(recent_options(&dir, vec![vault]));
     harness.run();
     assert_eq!(harness.state().screen_name(), "welcome");
-    harness.get_by_label("my-vault").click_accesskit();
+    harness.get_by_label("my-vault").click();
     run_until(&mut harness, "vault screen", |app| {
         app.screen_name() == "vault"
     });
@@ -347,7 +347,7 @@ fn welcome_should_forget_a_missing_recent_vault_when_removed() {
     let dir = tempfile::tempdir().unwrap();
     let mut harness = harness_from(recent_options(&dir, vec![gone]));
     harness.run();
-    harness.get_by_label("Remove from recent").click_accesskit();
+    harness.get_by_label(REMOVE_GONE).click();
     harness.run();
     assert!(harness.query_by_label_contains("gone-vault").is_none());
     let saved = Settings::load(&dir.path().join("app.json")).0;
@@ -430,7 +430,7 @@ fn should_clear_last_vault_when_the_forgotten_vault_was_the_last_one() {
         app.screen_name() == "welcome" && app.welcome_error().is_some()
     });
     harness.run();
-    harness.get_by_label("Remove from recent").click_accesskit();
+    harness.get_by_label(REMOVE_GONE).click();
     harness.run();
     let saved = Settings::load(&dir.path().join("app.json")).0;
     assert_eq!(saved.last_vault, None);
@@ -741,6 +741,18 @@ fn welcome_should_show_the_full_path_of_each_recent_vault() {
     assert!(harness.query_by_label("Not found").is_none());
 }
 
+const REMOVE_GONE: &str = "Remove gone-vault from recent";
+
+#[test]
+fn welcome_should_name_the_vault_on_its_remove_button() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let gone = scratch.path().join("gone-vault");
+    let mut harness = harness_from(recent_options(&dir, vec![gone]));
+    harness.run();
+    harness.get_by_label(REMOVE_GONE);
+}
+
 #[test]
 fn welcome_should_remove_a_recent_vault_without_touching_the_disk() {
     let scratch = tempfile::tempdir().unwrap();
@@ -748,7 +760,7 @@ fn welcome_should_remove_a_recent_vault_without_touching_the_disk() {
     let dir = tempfile::tempdir().unwrap();
     let mut harness = harness_from(recent_options(&dir, vec![vault.clone()]));
     harness.run();
-    harness.get_by_label("Remove from recent").click_accesskit();
+    harness.get_by_label("Remove my-vault from recent").click();
     harness.run();
     assert!(
         Settings::load(&dir.path().join("app.json"))
@@ -759,18 +771,136 @@ fn welcome_should_remove_a_recent_vault_without_touching_the_disk() {
     assert!(vault.join("Alpha.md").is_file());
 }
 
+/// A welcome harness at text size `zoom` whose window is `size` points; the zoom is saved in the
+/// settings because the app applies its saved zoom on the first frame.
+fn welcome_at(zoom: f32, size: egui::Vec2) -> (Harness<'static, NeurospaceApp>, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let recent = vec![scratch.path().join("gone-vault")];
+    let settings = Settings {
+        zoom,
+        recent_vaults: recent,
+        ..Settings::default()
+    };
+    let settings_path = dir.path().join("app.json");
+    settings.save(&settings_path).unwrap();
+    let options = AppOptions {
+        settings_path,
+        state_base: dir.path().join("state"),
+        vault: None,
+    };
+    let mut harness = harness_from(options);
+    harness.set_size(size);
+    harness.run();
+    assert!((harness.ctx.zoom_factor() - zoom).abs() < 1e-4);
+    std::mem::forget(scratch);
+    (harness, dir)
+}
+
 #[test]
-fn welcome_should_fit_at_both_extreme_zooms() {
-    for zoom in [0.75, 2.0] {
-        let (mut harness, _dir) = harness(None);
-        harness.ctx.set_zoom_factor(zoom);
-        harness.run();
+fn welcome_should_fit_without_overlap_at_both_extreme_zooms() {
+    for (zoom, size) in [(0.75, vec2(960.0, 640.0)), (2.0, vec2(360.0, 240.0))] {
+        let (harness, _dir) = welcome_at(zoom, size);
         let width = harness.ctx.content_rect().width();
-        for label in ["Open a folder", "Create", "Join"] {
-            let rect = harness.get_by_label(label).rect();
-            assert!(rect.right() <= width + 1.0, "{label} at {zoom}: {rect:?}");
+        let mut rects = Vec::new();
+        for role in [Role::Button, Role::TextInput] {
+            rects.extend(harness.query_all_by_role(role).map(|node| {
+                let name = node.accesskit_node().label().unwrap_or_default();
+                (name, node.rect())
+            }));
+        }
+        assert!(rects.len() >= 8, "{rects:?}");
+        for (name, rect) in &rects {
+            let inside = rect.left() >= -0.5 && rect.right() <= width + 0.5;
+            assert!(inside, "{name} outside {width} at {zoom}: {rects:?}");
+        }
+        for (i, (a, ra)) in rects.iter().enumerate() {
+            for (b, rb) in &rects[i + 1..] {
+                let overlap = ra.shrink(0.5).intersects(rb.shrink(0.5));
+                assert!(!overlap, "{a} overlaps {b} at {zoom}: {rects:?}");
+            }
         }
     }
+}
+
+#[test]
+fn welcome_should_lay_three_cards_in_a_row_when_wide_and_in_a_column_when_narrow() {
+    let heads = ["Open folder", "Create vault", "Join a shared vault"];
+    let (wide, _a) = welcome_at(1.0, vec2(1200.0, 800.0));
+    let r: Vec<_> = heads.iter().map(|h| wide.get_by_label(h).rect()).collect();
+    assert!(
+        r[0].left() < r[1].left() && r[1].left() < r[2].left(),
+        "{r:?}"
+    );
+    assert!((r[0].top() - r[2].top()).abs() < 1.0, "{r:?}");
+    let (narrow, _b) = welcome_at(1.0, vec2(800.0, 800.0));
+    let r: Vec<_> = heads
+        .iter()
+        .map(|h| narrow.get_by_label(h).rect())
+        .collect();
+    assert!(r[0].top() < r[1].top() && r[1].top() < r[2].top(), "{r:?}");
+    assert!((r[0].left() - r[2].left()).abs() < 1.0, "{r:?}");
+}
+
+#[test]
+fn welcome_should_show_notices_and_let_them_be_dismissed() {
+    let (mut harness, _dir) = harness(None);
+    harness.run();
+    harness
+        .state_mut()
+        .post_notice(ns_app::state::Notice::error("Disk full"));
+    harness.run();
+    harness.get_by_label_contains("Disk full");
+    harness.get_by_label("Dismiss").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Disk full").is_none());
+}
+
+#[test]
+fn a_long_notice_should_keep_its_dismiss_button_inside_a_small_window() {
+    let (mut harness, _dir, _scratch) = small_zoomed_harness();
+    run_until(&mut harness, "vault screen", |app| {
+        app.screen_name() == "vault"
+    });
+    let long = "x".repeat(300);
+    harness
+        .state_mut()
+        .post_notice(ns_app::state::Notice::error(long));
+    harness.run();
+    let width = harness.ctx.content_rect().width();
+    let dismiss = harness.get_by_label("Dismiss").rect();
+    assert!(
+        dismiss.right() <= width + 0.5 && dismiss.left() >= 0.0,
+        "{dismiss:?}"
+    );
+}
+
+#[test]
+fn create_vault_in_the_switcher_should_lead_to_the_welcome_screen() {
+    let (mut harness, _dir, _scratch) = open_vault_harness();
+    harness.get_by_label("my-vault").click();
+    harness.run();
+    harness.get_by_label("Create vault…").click();
+    harness.run();
+    assert_eq!(harness.state().screen_name(), "welcome");
+}
+
+#[test]
+fn create_vault_should_refuse_a_name_that_is_only_reserved_or_punctuation() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (mut harness, _dir) = harness(None);
+    harness.run();
+    type_into(
+        &mut harness,
+        "Parent folder",
+        scratch.path().to_str().unwrap(),
+    );
+    type_into(&mut harness, "Vault name", "CON");
+    harness.get_by_label("Create").click();
+    harness.run();
+    assert_eq!(harness.state().screen_name(), "welcome");
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+    harness.get_by_label_contains("cannot be used");
 }
 
 #[test]

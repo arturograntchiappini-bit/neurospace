@@ -17,7 +17,6 @@ use crate::ui::theme::{self, Palette, TypeScale};
 use crate::ui::top_bar;
 
 const WIDTH: f32 = 440.0;
-const PADDING: i8 = 20;
 const MAX_HEIGHT_FRACTION: f32 = 0.8;
 const NAME_FIELD_WIDTH: f32 = 160.0;
 const SCREEN_MARGIN: f32 = 24.0;
@@ -49,7 +48,7 @@ pub fn show(
     panel: &mut SyncPanel,
     reduce_motion: bool,
 ) -> SyncWindowOutcome {
-    let frame = theme::document_frame(p).inner_margin(Margin::same(PADDING));
+    let frame = theme::document_frame(p).inner_margin(Margin::same(theme::DIALOG_PADDING));
     let height = ctx.content_rect().height() * MAX_HEIGHT_FRACTION;
     let modal = Modal::new(Id::unique("sync_window"))
         .frame(frame)
@@ -57,8 +56,9 @@ pub fn show(
             // At a large zoom the screen is narrower than the window: never run past it.
             ui.set_width(WIDTH.min(ctx.content_rect().width() - 2.0 * SCREEN_MARGIN));
             // The window is centred on its previous size: never let it run past the screen.
-            let room =
-                ctx.content_rect().bottom() - ui.next_widget_position().y - f32::from(PADDING);
+            let room = ctx.content_rect().bottom()
+                - ui.next_widget_position().y
+                - f32::from(theme::DIALOG_PADDING);
             ScrollArea::vertical()
                 .max_height(height.min(room))
                 .show(ui, |ui| contents(ui, p, panel, reduce_motion))
@@ -236,7 +236,7 @@ fn invite_view(ui: &mut Ui, p: &Palette, view: &InviteView) -> Option<Request> {
         ui.ctx().request_repaint_after(COUNTDOWN_REPAINT);
     }
     ui.label(invite_state_line(&view.state));
-    ui.button("Cancel")
+    dialog_button(ui, p, ButtonKind::Secondary, "Cancel")
         .clicked()
         .then_some(Request::CancelInvite)
 }
@@ -264,9 +264,10 @@ fn join_form(ui: &mut Ui, p: &Palette, text: &mut String) -> Option<Request> {
     let response = ui.add(field).accessible_name(JOIN_HINT);
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     let ready = !text.trim().is_empty();
-    let clicked = ui
-        .add_enabled(ready, Button::new("Join with this code"))
-        .clicked();
+    let join = ui.add_enabled_ui(ready, |ui| {
+        dialog_button(ui, p, ButtonKind::Primary, "Join with this code")
+    });
+    let clicked = join.inner.clicked();
     note(ui, p, JOIN_NOTE);
     ((clicked || entered) && ready).then(|| Request::Join(text.trim().to_owned()))
 }
@@ -293,11 +294,12 @@ fn off_section(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Reques
     }
     ui.add_space(4.0);
     if !panel.confirm_off {
-        panel.confirm_off = ui
-            .add(Button::new("Turn sync off").frame_when_inactive(false))
-            .clicked();
+        panel.confirm_off =
+            dialog_button(ui, p, ButtonKind::Destructive, "Turn sync off").clicked();
         return None;
     }
+    // Escape cancels the question, not the whole window: take it before the window's own check.
+    let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
     ui.label("Stop syncing this vault? Your notes stay on this device.");
     // Enter keeps sync on (the primary answer); turning it off is never the default.
     let enter = ui.input(|input| input.key_pressed(Key::Enter));
@@ -308,7 +310,7 @@ fn off_section(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Reques
             (off, keep || enter)
         })
         .inner;
-    panel.confirm_off = !(confirm || keep);
+    panel.confirm_off = !(confirm || keep || escape);
     confirm.then_some(Request::Leave)
 }
 

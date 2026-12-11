@@ -344,6 +344,19 @@ fn enter_in_the_turn_off_question_should_keep_sync_on_never_turn_it_off() {
 }
 
 #[test]
+fn escape_in_the_turn_off_question_should_cancel_it_and_keep_the_window_open() {
+    let control = synced_control();
+    let (mut harness, _dir) = open_synced_window(control);
+    harness.get_by_label("Turn sync off").click_accesskit();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label("Turn off").is_none());
+    harness.get_by_label("Turn sync off");
+}
+
+#[test]
 fn should_ask_before_turning_sync_off() {
     let control = synced_control();
     let leaves = control.leaves.clone();

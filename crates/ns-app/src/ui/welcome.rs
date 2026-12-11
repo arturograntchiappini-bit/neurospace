@@ -1,12 +1,12 @@
 //! The welcome launcher: open a folder, create a vault or join a shared one, then the recent
 //! vaults (spec 5.3).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::load::SizedTexture;
 use eframe::egui::{
-    Align, Button, CentralPanel, Checkbox, Image, Key, Label, Layout, Margin, RichText, ScrollArea,
-    Spinner, TextEdit, Ui, vec2,
+    Align, Button, CentralPanel, Checkbox, FontId, Image, Key, Label, Layout, Margin, Response,
+    RichText, ScrollArea, Spinner, TextEdit, Ui, vec2,
 };
 
 use crate::state::join_flow::JoinForm;
@@ -14,11 +14,6 @@ use crate::state::welcome::{CreateForm, WelcomeForm};
 use crate::ui::logo::Logo;
 use crate::ui::theme::{self, Palette, TypeScale, glyphs};
 use crate::ui::top_bar::named;
-
-const CARD_WIDTH: f32 = 420.0;
-const LOGO_SIZE: f32 = 96.0;
-const CARD_GAP: f32 = 16.0;
-const CARD_PADDING: i8 = 24;
 
 /// What the user asked for on the welcome card.
 pub enum WelcomeAction {
@@ -50,32 +45,106 @@ pub fn show(
     CentralPanel::no_frame().show(ui, |ui| {
         // Scrolls when the cards (eight recent vaults, an error) are taller than the window.
         ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(CARD_GAP);
+            ui.add_space(theme::CARD_GAP);
             ui.vertical_centered(|ui| {
                 show_logo(ui, inputs.logo);
-                ui.heading("Neurospace");
-                ui.add_space(CARD_GAP);
-                let open = card(ui, p, |ui| open_card(ui, p, form));
-                let create = card(ui, p, |ui| create_card(ui, p, &mut form.create));
-                let join = card(ui, p, |ui| join_card(ui, p, &mut form.join));
-                let recent = show_recent(ui, p, form, inputs.recent);
-                let created = create.map(WelcomeAction::Open);
-                chosen = open.or(created).or(join).or(recent).or(chosen.take());
+                title(ui, "Neurospace");
+                ui.add_space(theme::CARD_GAP);
+                chosen = cards(ui, p, form, inputs.recent).or(chosen.take());
             });
         });
     });
     chosen
 }
 
-/// One glass card of the launcher, all the same width.
-fn card<R>(ui: &mut Ui, p: &Palette, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let frame = theme::glass_frame(p).inner_margin(Margin::same(CARD_PADDING));
+/// Widths of the cards: three equal ones in a row when the window is wide, else one column.
+/// Returns the width of one card and of the whole block, both including padding and outline.
+fn card_widths(available: f32) -> (f32, f32) {
+    let gap = theme::CARD_GAP;
+    if available >= theme::WELCOME_ROW_MIN {
+        let block = available.min(theme::WELCOME_ROW_MAX) - 2.0 * gap;
+        return ((block - 2.0 * gap) / 3.0, block);
+    }
+    let one = theme::CARD_WIDTH.min(available - 2.0 * gap).max(0.0);
+    (one, one)
+}
+
+fn cards(
+    ui: &mut Ui,
+    p: &Palette,
+    form: &mut WelcomeForm,
+    recent: &[PathBuf],
+) -> Option<WelcomeAction> {
+    let (width, block) = card_widths(ui.available_width());
+    let wide = block > width;
+    let (open, create, join) = if wide {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::CARD_GAP;
+            three_cards(ui, p, form, (width, false))
+        })
+        .inner
+    } else {
+        three_cards(ui, p, form, (width, true))
+    };
+    if wide {
+        ui.add_space(theme::CARD_GAP);
+    }
+    let recent = show_recent(ui, p, form, (recent, block));
+    ui.add_space(theme::CARD_GAP);
+    open.or(create.map(WelcomeAction::Open)).or(join).or(recent)
+}
+
+type Picks = (
+    Option<WelcomeAction>,
+    Option<PathBuf>,
+    Option<WelcomeAction>,
+);
+
+/// Open, Create and Join; `stacked` adds the gap a column needs between cards (a row has its own
+/// spacing).
+fn three_cards(
+    ui: &mut Ui,
+    p: &Palette,
+    form: &mut WelcomeForm,
+    (width, stacked): (f32, bool),
+) -> Picks {
+    let gap = |ui: &mut Ui| {
+        if stacked {
+            ui.add_space(theme::CARD_GAP);
+        }
+    };
+    let open = card(ui, p, width, |ui| open_card(ui, p, form));
+    gap(ui);
+    let create = card(ui, p, width, |ui| create_card(ui, p, &mut form.create));
+    gap(ui);
+    let join = card(ui, p, width, |ui| join_card(ui, p, &mut form.join));
+    gap(ui);
+    (open, create, join)
+}
+
+/// One glass card of the launcher, `width` points wide in all.
+fn card<R>(ui: &mut Ui, p: &Palette, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let pad = f32::from(theme::CARD_PADDING);
+    let frame = theme::glass_frame(p).inner_margin(Margin::same(theme::CARD_PADDING));
     let shown = frame.show(ui, |ui| {
-        ui.set_width(CARD_WIDTH);
+        // The outline takes a point on each side.
+        ui.set_width((width - 2.0 * pad - 2.0).max(0.0));
         ui.with_layout(Layout::top_down(Align::Min), contents).inner
     });
-    ui.add_space(CARD_GAP);
     shown.inner
+}
+
+/// A card or page title: 20 pt, bold.
+fn title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(FontId::new(TypeScale::TITLE, theme::bold_family())));
+}
+
+/// A line of explanation under a card title, in secondary text.
+fn hint(ui: &mut Ui, p: &Palette, text: &str) {
+    let text = RichText::new(text)
+        .size(TypeScale::SMALL)
+        .color(p.text_secondary.to_color32());
+    ui.label(text);
 }
 
 fn show_logo(ui: &mut Ui, logo: &Logo) {
@@ -83,18 +152,15 @@ fn show_logo(ui: &mut Ui, logo: &Logo) {
         return;
     };
     let image = Image::from_texture(SizedTexture::from(texture));
-    ui.add(
-        image
-            .fit_to_exact_size(vec2(LOGO_SIZE, LOGO_SIZE))
-            .alt_text("Neurospace"),
-    );
-    ui.add_space(8.0);
+    let size = vec2(theme::LOGO_SIZE, theme::LOGO_SIZE);
+    ui.add(image.fit_to_exact_size(size).alt_text("Neurospace"));
+    ui.add_space(theme::GUTTER);
 }
 
 fn open_card(ui: &mut Ui, p: &Palette, form: &mut WelcomeForm) -> Option<WelcomeAction> {
-    ui.heading("Open folder");
-    ui.label("Choose the folder that holds your notes.");
-    ui.add_space(8.0);
+    title(ui, "Open folder");
+    hint(ui, p, "Choose the folder that holds your notes.");
+    ui.add_space(theme::GUTTER);
     let mut chosen = None;
     let pick = ui.add_enabled(!form.is_picking(), Button::new("Open a folder"));
     if pick.clicked() {
@@ -117,9 +183,9 @@ fn open_card(ui: &mut Ui, p: &Palette, form: &mut WelcomeForm) -> Option<Welcome
 
 /// «Create vault»: a parent folder and a name; nothing but an empty folder is made.
 fn create_card(ui: &mut Ui, p: &Palette, form: &mut CreateForm) -> Option<PathBuf> {
-    ui.heading("Create vault");
-    ui.label("Make a new, empty folder for your notes.");
-    ui.add_space(8.0);
+    title(ui, "Create vault");
+    hint(ui, p, "Make a new, empty folder for your notes.");
+    ui.add_space(theme::GUTTER);
     let parent = TextEdit::singleline(&mut form.parent)
         .hint_text("Parent folder")
         .desired_width(f32::INFINITY);
@@ -160,20 +226,20 @@ fn show_problems(ui: &mut Ui, p: &Palette, form: &WelcomeForm) -> Option<Welcome
         .then(|| WelcomeAction::Open(failed.clone()))
 }
 
-/// The «Recent» card: name, full path and a remove button for each; a vault that is gone is
-/// dimmed and cannot be opened.
+/// The «Recent» card, `width` points wide: name, full path and a remove button for each; a
+/// vault that is gone is dimmed and cannot be opened.
 fn show_recent(
     ui: &mut Ui,
     p: &Palette,
     form: &mut WelcomeForm,
-    recent: &[PathBuf],
+    (recent, width): (&[PathBuf], f32),
 ) -> Option<WelcomeAction> {
     if recent.is_empty() {
         return None;
     }
     form.check_recent(recent);
-    card(ui, p, |ui| {
-        ui.heading("Recent");
+    card(ui, p, width, |ui| {
+        title(ui, "Recent");
         let mut action = None;
         for path in recent {
             action = recent_row(ui, p, form, path).or(action);
@@ -182,37 +248,30 @@ fn show_recent(
     })
 }
 
+fn folder_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 fn recent_row(
     ui: &mut Ui,
     p: &Palette,
     form: &mut WelcomeForm,
     path: &PathBuf,
 ) -> Option<WelcomeAction> {
-    let dim = p.text_secondary.to_color32();
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let missing = form.is_missing(path);
+    let name = folder_name(path);
     let mut action = None;
     ui.horizontal(|ui| {
         let room = ui.available_width() - theme::BAR_BUTTON - ui.spacing().item_spacing.x;
         ui.allocate_ui(vec2(room.max(0.0), 0.0), |ui| {
-            ui.vertical(|ui| {
-                if missing {
-                    ui.label(RichText::new(name).color(dim));
-                    ui.label(RichText::new("Not found").color(dim));
-                } else if ui.button(name).clicked() {
-                    action = Some(WelcomeAction::Open(path.clone()));
-                }
-                let shown = path.display().to_string();
-                ui.add(Label::new(RichText::new(shown).color(dim)).truncate());
-            });
+            let missing = form.is_missing(path);
+            action = ui
+                .vertical(|ui| recent_text(ui, p, path, (&name, missing)))
+                .inner;
         });
-        let icon = theme::icon(ui, glyphs::CLOSE, TypeScale::ICON);
-        let size = vec2(theme::BAR_BUTTON, theme::BAR_BUTTON);
-        let button = ui.add(Button::new(icon).frame_when_inactive(false).min_size(size));
-        if named(button, "Remove from recent", None).clicked() {
+        if remove_button(ui, &name).clicked() {
             form.forget_missing();
             action = Some(WelcomeAction::Forget(path.clone()));
         }
@@ -220,9 +279,44 @@ fn recent_row(
     action
 }
 
+/// The name (a button, or dimmed with «Not found»), then the full path in secondary text.
+fn recent_text(
+    ui: &mut Ui,
+    p: &Palette,
+    path: &Path,
+    (name, missing): (&str, bool),
+) -> Option<WelcomeAction> {
+    let dim = p.text_secondary.to_color32();
+    let mut action = None;
+    if missing {
+        ui.add(Label::new(RichText::new(name).color(dim)).truncate())
+            .on_hover_text(name);
+        ui.label(RichText::new("Not found").size(TypeScale::SMALL).color(dim));
+    } else if ui
+        .add(Button::new(name).truncate())
+        .on_hover_text(name)
+        .clicked()
+    {
+        action = Some(WelcomeAction::Open(path.to_path_buf()));
+    }
+    let shown = RichText::new(path.display().to_string())
+        .size(TypeScale::SMALL)
+        .color(dim);
+    ui.add(Label::new(shown).truncate());
+    action
+}
+
+/// The icon button that takes one vault off the list; its name says which vault.
+fn remove_button(ui: &mut Ui, name: &str) -> Response {
+    let icon = theme::icon(ui, glyphs::CLOSE, TypeScale::ICON);
+    let size = vec2(theme::BAR_BUTTON, theme::BAR_BUTTON);
+    let button = ui.add(Button::new(icon).frame_when_inactive(false).min_size(size));
+    named(button, &format!("Remove {name} from recent"), None)
+}
+
 /// The «Join a shared vault» card: what to paste, where the vault goes, and Join.
 fn join_card(ui: &mut Ui, p: &Palette, join: &mut JoinForm) -> Option<WelcomeAction> {
-    ui.heading("Join a shared vault");
+    title(ui, "Join a shared vault");
     let busy = join.is_joining();
     let action = ui.add_enabled_ui(!busy, |ui| join_fields(ui, join)).inner;
     if busy {

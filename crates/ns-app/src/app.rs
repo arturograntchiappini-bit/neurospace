@@ -464,6 +464,8 @@ impl NeurospaceApp {
             show_opening(ui);
             return;
         }
+        let now = self.now();
+        shell::notice_strip(ui, palette, &mut self.notices, now);
         let recent = &self.settings.recent_vaults;
         match welcome::show(
             ui,

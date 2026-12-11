@@ -256,20 +256,48 @@ fn ignored_label(ui: &mut Ui, workspace: &Workspace) {
     });
 }
 
-/// A notice: icon by kind, text, and a button that dismisses it. Errors stay until dismissed.
+/// A notice: icon by kind, text (all of it on hover), and a button that dismisses it. Errors
+/// stay until dismissed. Laid out right to left, so the text, added last, takes what the icon and
+/// the button leave.
 fn notice_row(ui: &mut Ui, p: &Palette, notice: &Notice, notices: &mut NoticeBoard) {
     let dismiss = theme::icon(ui, glyphs::CLOSE, TypeScale::ICON);
     let dismiss = ui.add(Button::new(dismiss).frame_when_inactive(false));
     if top_bar::named(dismiss, "Dismiss", None).clicked() {
         notices.dismiss();
     }
-    let (glyph, text) = match notice.kind {
-        NoticeKind::Info => (glyphs::INFO, notice.text.clone()),
-        NoticeKind::Error => (glyphs::CIRCLE_ALERT, format!("Error: {}", notice.text)),
+    let (glyph, color, text) = match notice.kind {
+        NoticeKind::Info => (glyphs::INFO, p.text_secondary, notice.text.clone()),
+        NoticeKind::Error => (
+            glyphs::CIRCLE_ALERT,
+            p.danger,
+            format!("Error: {}", notice.text),
+        ),
     };
-    ui.add(Label::new(RichText::new(text).color(p.text_secondary.to_color32())).truncate());
-    let icon = theme::icon(ui, glyph, TypeScale::ICON).color(p.text_secondary.to_color32());
+    let icon = theme::icon(ui, glyph, TypeScale::ICON).color(color.to_color32());
     ui.label(icon);
+    let text = RichText::new(&text).color(p.text_secondary.to_color32());
+    ui.add(Label::new(text).truncate())
+        .on_hover_text(&notice.text);
+}
+
+/// A bottom strip that shows only the notice, for screens without a status strip.
+pub fn notice_strip(ui: &mut Ui, p: &Palette, notices: &mut NoticeBoard, now: Instant) {
+    let Some(notice) = notices.current(now).cloned() else {
+        return;
+    };
+    if let Some(left) = notices.time_left(now) {
+        ui.ctx().request_repaint_after(left);
+    }
+    let frame = theme::strip_frame(p)
+        .inner_margin(Margin::symmetric(PADDING_X, 4))
+        .outer_margin(Margin::same(GAP));
+    Panel::bottom("notice_strip")
+        .show_separator_line(false)
+        .frame(frame)
+        .show(ui, |ui| {
+            let layout = Layout::right_to_left(Align::Center);
+            ui.with_layout(layout, |ui| notice_row(ui, p, &notice, notices));
+        });
 }
 
 /// The left glass panel; `content` draws inside it. `None` while it is collapsed.
