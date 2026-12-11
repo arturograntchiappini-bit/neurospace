@@ -12,6 +12,7 @@
 # Linux shell:
 #   docker run --rm -v "<FOLDER WITH THE TARBALL>:/dist:ro" -v "$PWD:/src" debian:bookworm sh /src/scripts/screenshots.sh
 #
+# With podman (Fedora) use `podman run` and add :Z to both volumes for SELinux.
 # The glass is the simulated one (Mica exists only on Windows). Coordinates below are for
 # the 1440x900 window; the graph is shot in a 1920x1200 window so «Fit graph» zooms far
 # enough for the note names to show (they appear from 150 %).
@@ -20,13 +21,13 @@ set -eu
 OUT=/src/docs/images
 APP=/opt/neurospace
 VAULT=/work/demo-vault
-export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 NS_STATE_DIR=/tmp/ns-state
+export HOME=/home/demo DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 NS_STATE_DIR=/tmp/ns-state
 
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-apps xdotool netpbm pngquant \
     libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 >/dev/null
 
-mkdir -p "$APP" "$OUT" "$NS_STATE_DIR" /work
+mkdir -p "$APP" "$OUT" "$NS_STATE_DIR" /work "$HOME"
 tar -xzf /dist/neurospace-*-linux-x86_64.tar.gz -C "$APP" --strip-components=1
 rm -rf "$VAULT"
 cp -r /src/docs/demo-vault "$VAULT"
@@ -69,6 +70,13 @@ shot() {
         | pnmdepth 255 | pnmtopng >"$OUT/$1.png" 2>/dev/null
 }
 
+# mask NAME LEFT TOP WIDTH HEIGHT: paint an opaque rectangle (the dark glass colour) over a capture.
+mask() {
+    ppmmake '#232427' "$4" "$5" >/tmp/mask.ppm
+    pngtopnm "$OUT/$1.png" | pnmpaste /tmp/mask.ppm "$2" "$3" | pnmtopng >/tmp/masked.png
+    mv /tmp/masked.png "$OUT/$1.png"
+}
+
 # open_note QUERY: quick open, type, take the first match.
 open_note() {
     key ctrl+o
@@ -92,7 +100,7 @@ show_graph() {
 
 # Welcome screen, cropped around its card.
 start_app light
-shot welcome 900 600 270 124
+shot welcome 1440 460
 
 # Light theme: rendered note, quick open, graph.
 start_app light "$VAULT"
@@ -121,9 +129,11 @@ shot sync-window 1440 900
 # Sync window with an invite: the code comes from this throwaway container's state
 # (NS_STATE_DIR) and is cancelled at once, so no real invite or ticket is published.
 # Coordinates are for the 1440x900 window; check them against the sync window after UI changes.
-click 1210 420
+click 608 463
+sleep 3
 shot sync-invite 1440 900
-click 1210 520
+# The invite is cancelled when the app stops below; the code is still painted over.
+mask sync-invite 496 478 440 40
 key Escape
 sleep 1
 show_graph graph-dark
