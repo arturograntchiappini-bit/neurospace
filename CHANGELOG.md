@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New look: Inter for the interface, iA Writer Quattro S for the note text, JetBrains Mono for code, Lucide icons and Noto Emoji, with a centred editor column. Emoji now show in notes, file names and the tree. Every font ships with its licence in both release archives, including egui's default Ubuntu Light and Hack.
+- Top bar regrouped, with an Edit/Preview/Graph view switcher and a sync pill that says what sync is doing; it keeps working with icons only in a small window.
+- Sidebar header with icon buttons for new note and New folder, and guide lines in the file tree.
+- Links panel with backlinks and outgoing links as cards with a short excerpt, and a new shortcut, Ctrl+Shift+L, to show or hide it.
+- Sync window rewritten as guided steps. You can give each device a nickname (kept on this computer only, never sent to other devices), and «Turn sync off» now asks for confirmation.
+- Welcome screen as a launcher with «Open a folder», «Create vault», «Join a shared vault» and the recent vaults, and dialogs that look the same everywhere.
 - Invite codes: `ns sync invite --code` prints a short code (`NNNN-word-word`, for example `4821-tiger-lamp`) and waits up to 10 minutes; `ns sync join` now takes a code or a ticket. The code opens a SPAKE2 exchange with a temporary rendezvous endpoint, and the ticket travels encrypted. One attempt per invite: a wrong code cancels it. The `spake2` crate is pinned and has never been independently audited (README, «Invite codes and security»).
 - Sync window: «Create invite code» with the code, a countdown, the state and «Cancel», and «Show QR and full ticket» with the QR code of the ticket, the ticket text and «Copy ticket».
 - Welcome screen: «Join a shared vault» (invite code or ticket, folder for shared vaults, «LAN only») creates a folder named after the inviter's vault and joins it; «Recent vaults» (up to 8) and a «Retry» button after a failed open.

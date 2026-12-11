@@ -118,6 +118,12 @@ park_mouse 1100 800
 shot editor-dark 1440 900
 click 1319 28
 shot sync-window 1440 900
+# Sync window with an invite: the code comes from this throwaway container's state
+# (NS_STATE_DIR) and is cancelled at once, so no real invite or ticket is published.
+# Coordinates are for the 1440x900 window; check them against the sync window after UI changes.
+click 1210 420
+shot sync-invite 1440 900
+click 1210 520
 key Escape
 sleep 1
 show_graph graph-dark
@@ -130,7 +136,7 @@ for f in "$OUT"/*.png; do
 done
 
 # Self-check: every capture exists and stays within 300 KB.
-for name in welcome editor-dark preview-light graph-dark graph-light quick-open sync-window; do
+for name in welcome editor-dark preview-light graph-dark graph-light quick-open sync-window sync-invite; do
     size=$(stat -c %s "$OUT/$name.png")
     [ "$size" -gt 10000 ] && [ "$size" -le 307200 ] || { echo "$name.png: bad size $size" >&2; exit 1; }
 done

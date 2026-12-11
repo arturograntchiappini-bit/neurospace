@@ -147,8 +147,8 @@ Releases are built by CI: pushing a `v*` tag runs [`.github/workflows/release.ym
 
    | System | Asset | Contents |
    | --- | --- | --- |
-   | Windows | `neurospace-0.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, `Inter-LICENSE.txt` |
-   | Linux | `neurospace-0.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, `Inter-LICENSE.txt` |
+   | Windows | `neurospace-0.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
+   | Linux | `neurospace-0.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
 
 2. **Windows:** unzip it, run `neurospace.exe`, and put `ns.exe` somewhere on your `PATH`. **Linux:** unpack it (`tar -xzf`) and run the install commands under [Install and build](#install-and-build).
 3. Run `neurospace` and pick a folder of Markdown notes (or run `neurospace <VAULT_DIR>`). To look around first, open a copy of [`docs/demo-vault`](docs/demo-vault) from a checkout of this repository.
@@ -174,7 +174,7 @@ or in Windows PowerShell:
 docker run --rm -v "${PWD}:/src" -w /src -v ns-release-target:/target -v ns-release-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-bullseye sh scripts/linux-release.sh
 ```
 
-It writes `dist/neurospace-0.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and `Inter-LICENSE.txt`. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
+It writes `dist/neurospace-0.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and every `*-LICENSE.txt` font licence. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
 
 ```sh
 install -Dm755 neurospace ~/.local/bin/neurospace
@@ -204,6 +204,7 @@ A top bar (sidebar toggle, New, Quick open, Graph, Preview/Edit, vault name, Syn
 | Ctrl+O | Quick open (Up and Down choose, Enter opens, Escape closes) |
 | Ctrl+E | Switch between editor and preview |
 | Ctrl+G | Graph |
+| Ctrl+Shift+L | Show or hide the links panel |
 | Ctrl+F | Search |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Text size |
 | Home | «Fit graph», while the graph has the focus |
@@ -242,7 +243,13 @@ The app writes a log, `neurospace.log` (rotated at 1 MiB to `neurospace.log.1`),
 
 ### Look
 
-The tool areas are glass over a neutral backdrop (the Windows Mica material where the system accepts it, a simulated glass elsewhere); «Reduce transparency» in the menu makes everything opaque, and the menu also sets the theme (System, Light, Dark) and the text size (75 % to 200 %). The font is Inter, used under the SIL Open Font License 1.1 ([`crates/ns-app/assets/Inter-LICENSE.txt`](crates/ns-app/assets/Inter-LICENSE.txt)).
+The tool areas are glass over a neutral backdrop (the Windows Mica material where the system accepts it, a simulated glass elsewhere); «Reduce transparency» in the menu makes everything opaque, and the menu also sets the theme (System, Light, Dark) and the text size (75 % to 200 %). The note sits on a solid surface.
+
+Fonts: Inter for the interface, iA Writer Quattro S for the note text, JetBrains Mono for code, Lucide for icons and Noto Emoji for emoji. Ctrl+Shift+L shows or hides the links panel.
+
+### Fonts and licences
+
+Every bundled font is used under its own licence (OFL 1.1, ISC, MIT, Ubuntu Font Licence 1.0). The list, with sources and checksums, is in [`crates/ns-app/assets/FONTS.md`](crates/ns-app/assets/FONTS.md); each licence text sits next to the fonts and ships in both release archives.
 
 ### Requirements
 
@@ -554,7 +561,7 @@ The standards the code follows:
 
 ## Licence
 
-Neurospace is released under the [MIT licence](LICENSE). The Inter font embedded in the app is used under the SIL Open Font License 1.1; its text is in [`crates/ns-app/assets/Inter-LICENSE.txt`](crates/ns-app/assets/Inter-LICENSE.txt) and ships in both release archives; the MIT `LICENSE` ships in both release archives as well.
+Neurospace is released under the [MIT licence](LICENSE). The fonts embedded in the app keep their own licences (see [Fonts and licences](#fonts-and-licences)); the texts are in [`crates/ns-app/assets`](crates/ns-app/assets) and ship in both release archives; the MIT `LICENSE` ships in both release archives as well.
 
 <p align="center">
   <img src="docs/images/pixel/divider.svg" alt="" width="640">
