@@ -291,7 +291,6 @@ fn should_open_sync_window() {
     let mut f = fixture_with_fake_sync(&Arc::new(AtomicBool::new(false)));
     f.harness.get_by_label("Sync off").click();
     f.harness.run();
-    f.harness.get_by_label("Sync is off");
     f.harness.get_by_label("Invite a device");
 }
 

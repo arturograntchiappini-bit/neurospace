@@ -191,6 +191,19 @@ fn wait_for_label(harness: &mut Harness<'static, NeurospaceApp>, label: &str) {
     }
 }
 
+/// Steps until a label is gone; fails after 10 s.
+fn wait_until_gone(harness: &mut Harness<'static, NeurospaceApp>, label: &str) {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        harness.step();
+        if harness.query_by_label(label).is_none() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{label:?} never went away");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn open_window(harness: &mut Harness<'static, NeurospaceApp>) {
     // The pill is the only button of the top bar that names the sync state.
     let pill = [
@@ -462,7 +475,6 @@ fn should_open_sync_window_and_show_sync_off() {
     let (mut harness, _dir) = open_with(FakeControl::off());
     wait_for_label(&mut harness, "Sync off");
     open_window(&mut harness);
-    harness.get_by_label("Sync is off");
     harness.get_by_label("Invite a device");
     harness.get_by_label("Join").click_accesskit();
     harness.run();
@@ -595,7 +607,7 @@ fn should_offer_turn_sync_off_when_the_engine_failed_to_start() {
     harness.get_by_label("Turn sync off").click_accesskit();
     harness.run();
     harness.get_by_label("Turn off").click_accesskit();
-    wait_for_label(&mut harness, "Sync is off");
+    wait_until_gone(&mut harness, "Turn sync off");
 }
 
 #[test]
@@ -697,14 +709,56 @@ fn open_invite(control: FakeControl) -> (Harness<'static, NeurospaceApp>, TempDi
 }
 
 #[test]
+fn should_show_the_whole_invite_area_without_scrolling_on_a_large_screen() {
+    let (mut harness, _dir) = open_with(FakeControl::off());
+    harness.set_size(eframe::egui::vec2(1440.0, 900.0));
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    harness.get_by_label("Invite a device").click();
+    wait_for_label(&mut harness, "Copy code");
+    // The QR section makes the window much taller than the invite alone.
+    harness
+        .get_by_label("Show QR and full ticket")
+        .click_accesskit();
+    wait_for_label(&mut harness, "Copy ticket");
+    for _ in 0..8 {
+        harness.step();
+    }
+    let screen = harness.ctx.content_rect();
+    for label in [CODE, "Show QR and full ticket", "Expires in", "Cancel"] {
+        let rect = harness.get_by_label_contains(label).rect();
+        assert!(
+            screen.contains_rect(rect),
+            "{label}: {rect:?} off {screen:?}"
+        );
+    }
+    // As tall as its content, so centred: equal room above and below.
+    let top = harness.get_by_label("Sync").rect().top();
+    let bottom = screen.bottom() - harness.get_by_label("Turn sync off").rect().bottom();
+    assert!((top - bottom).abs() < 40.0, "not centred: {top} / {bottom}");
+}
+
+#[test]
+fn should_not_repeat_the_pill_in_a_state_line() {
+    let (mut harness, _dir) = open_with(FakeControl::off());
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    for line in ["Sync is off", "Sync is on", "Sync is starting…"] {
+        assert!(harness.query_by_label(line).is_none(), "{line}");
+    }
+    let (harness, _dir) = open_synced_window(synced_control());
+    assert!(harness.query_by_label("Sync is on").is_none());
+}
+
+#[test]
 fn should_show_code_and_countdown_after_create_invite_code() {
     let (harness, _dir) = open_invite(FakeControl::off());
     harness.get_by_label(CODE);
     harness.get_by_label("Waiting…");
     harness.get_by_label_contains("Expires in 9:5");
     harness.get_by_label("Cancel");
-    // The window state: sync turned on by the invite.
-    harness.get_by_label("Sync is on");
+    // Sync was turned on by the invite.
+    harness.get_by_label("Turn sync off");
 }
 
 fn wait_after_state(state: InviteState, shown: &str) {
@@ -754,7 +808,7 @@ fn should_cancel_the_invite_with_the_cancel_button() {
     let control = FakeControl::off();
     let cancels = control.cancels.clone();
     let (mut harness, _dir) = open_invite(control);
-    harness.get_by_label("Cancel").click();
+    harness.get_by_label("Cancel").click_accesskit();
     harness.step();
     harness.step();
     assert!(harness.query_by_label("Copy code").is_none());
@@ -784,7 +838,7 @@ fn should_not_ask_for_a_ticket_again_after_turning_sync_off_with_the_qr_section_
     harness.get_by_label("Turn sync off").click_accesskit();
     harness.run();
     harness.get_by_label("Turn off").click_accesskit();
-    wait_for_label(&mut harness, "Sync is off");
+    wait_until_gone(&mut harness, "Turn sync off");
     for _ in 0..40 {
         harness.step();
         thread::sleep(Duration::from_millis(20));

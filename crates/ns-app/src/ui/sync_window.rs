@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     Align, Button, CollapsingHeader, Color32, Context, Id, Image, Key, Layout, Margin, Modal,
-    Modifiers, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2, vec2,
+    Modifiers, Rect, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, UiBuilder, Vec2, vec2,
 };
 use ns_sync::{InviteState, MAX_NAME_CHARS, NetMode, Status};
 
@@ -17,7 +17,6 @@ use crate::ui::theme::{self, Palette, Rgba, TypeScale};
 use crate::ui::top_bar;
 
 const WIDTH: f32 = 440.0;
-const MAX_HEIGHT_FRACTION: f32 = 0.8;
 const TICKET_ROWS: usize = 3;
 const TICKET_WARNING: &str = "Anyone with this ticket can join your notes. Share it privately.";
 const JOIN_NOTE: &str = "Where a note here differs from the group's, both versions are kept.";
@@ -47,20 +46,28 @@ pub fn show(
     reduce_motion: bool,
 ) -> SyncWindowOutcome {
     let frame = theme::document_frame(p).inner_margin(Margin::same(theme::DIALOG_PADDING));
-    let height = ctx.content_rect().height() * MAX_HEIGHT_FRACTION;
+    // The modal is centred on its own size, so its top moves as it grows: the limit comes from
+    // the screen (a margin and the frame's padding on each side), never from where the top is.
+    let frame_padding = 2.0 * f32::from(theme::DIALOG_PADDING);
+    let height = ctx.content_rect().height() - 2.0 * theme::SCREEN_MARGIN - frame_padding;
     let modal = Modal::new(Id::unique("sync_window"))
         .frame(frame)
         .show(ctx, |ui| {
             // At a large zoom the screen is narrower than the window: never run past it.
             ui.set_width(WIDTH.min(ctx.content_rect().width() - 2.0 * theme::SCREEN_MARGIN));
-            // The window is centred on its previous size: never let it run past the screen.
-            let room = ctx.content_rect().bottom()
-                - ui.next_widget_position().y
-                - f32::from(theme::DIALOG_PADDING);
-            ScrollArea::vertical()
-                .max_height(height.min(room))
-                .show(ui, |ui| contents(ui, p, panel, reduce_motion))
-                .inner
+            // The modal's ui is capped at the size it had last frame, so a scroll area inside it
+            // could never grow: give it the whole room instead; it shrinks to its content.
+            let room = Rect::from_min_size(
+                ui.next_widget_position(),
+                vec2(ui.available_width(), height),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
+                ScrollArea::vertical()
+                    .max_height(height)
+                    .show(ui, |ui| contents(ui, p, panel, reduce_motion))
+                    .inner
+            })
+            .inner
         });
     let close = modal.should_close();
     SyncWindowOutcome {
@@ -109,10 +116,11 @@ fn header(ui: &mut Ui, p: &Palette, panel: &SyncPanel, reduce_motion: bool) {
         ui.label(RichText::new(pill.label).strong())
             .on_hover_text(&pill.tooltip);
     });
-    if matches!(panel.state, SyncState::Error(_)) {
-        error_line(ui, p, &state_line(&panel.state));
-    } else {
-        note(ui, p, &state_line(&panel.state));
+    match &panel.state {
+        SyncState::Error(error) => error_line(ui, p, &format!("Sync is not running: {error}")),
+        SyncState::HandledElsewhere => note(ui, p, ELSEWHERE_NOTE),
+        // The pill already says it.
+        SyncState::Off | SyncState::Starting | SyncState::On => {}
     }
     if let Some(error) = &panel.error {
         error_line(ui, p, &format!("Error: {error}"));
@@ -163,16 +171,6 @@ fn half_width(ui: &mut Ui, p: &Palette, (kind, label): (ButtonKind, &str), size:
         dialog_button(ui, p, kind, label).clicked()
     })
     .inner
-}
-
-fn state_line(state: &SyncState) -> String {
-    match state {
-        SyncState::Off => "Sync is off".to_owned(),
-        SyncState::Starting => "Sync is starting…".to_owned(),
-        SyncState::On => "Sync is on".to_owned(),
-        SyncState::HandledElsewhere => ELSEWHERE_NOTE.to_owned(),
-        SyncState::Error(error) => format!("Sync is not running: {error}"),
-    }
 }
 
 fn note(ui: &mut Ui, p: &Palette, text: &str) {
