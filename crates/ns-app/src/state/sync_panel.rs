@@ -329,8 +329,8 @@ pub enum PillTone {
 /// The sync pill of the top bar: a state word, its dot and the tooltip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncPill {
-    /// «Synced», «Syncing…», «Offline», «No devices», «Sync off», «Sync error» or «Sync: other
-    /// app».
+    /// «Synced», «Syncing…», «Offline», «No devices», «Sync off», «Sync error», «Sync: starting…»
+    /// or «Sync: other app».
     pub label: &'static str,
     /// Colour of the dot.
     pub tone: PillTone,
@@ -671,7 +671,7 @@ impl SyncPanel {
                     (false, _, false) => pill("Synced", PillTone::Success, &detail),
                 }
             }
-            _ => pill("Syncing…", PillTone::Warning, "starting"),
+            _ => pill("Sync: starting…", PillTone::Quiet, "the engine is starting"),
         }
     }
 
@@ -1041,12 +1041,13 @@ mod tests {
     }
 
     #[test]
-    fn should_show_syncing_with_an_amber_dot_while_a_round_runs_or_the_engine_starts() {
+    fn should_show_syncing_with_an_amber_dot_only_while_a_round_runs() {
         let mut panel = SyncPanel::default();
         let starting = panel.pill();
+        // Starting is not work: neutral, never «Syncing…».
         assert_eq!(
             (starting.label, starting.tone),
-            ("Syncing…", PillTone::Warning)
+            ("Sync: starting…", PillTone::Quiet)
         );
         panel.apply(Reply::Started(Ok(StartOutcome::Started)));
         let mut status = status_with_peers(&[true]);

@@ -13,7 +13,7 @@ use ns_sync::{InviteState, MAX_NAME_CHARS, NetMode, Status};
 use crate::state::sync_panel::{InviteView, Renaming, Request, SyncPanel, SyncState};
 use crate::ui::dialogs::{ButtonKind, dialog_button};
 use crate::ui::qr::qr_texture;
-use crate::ui::theme::{self, Palette, TypeScale};
+use crate::ui::theme::{self, Palette, Rgba, TypeScale};
 use crate::ui::top_bar;
 
 const WIDTH: f32 = 440.0;
@@ -334,6 +334,15 @@ fn devices_section(
     request
 }
 
+/// The dot of a device: green (this device, or online) only while this process runs the engine;
+/// a stale status from before a failure must not look alive.
+fn device_dot(p: &Palette, state: &SyncState, online: Option<bool>) -> Rgba {
+    match (state, online) {
+        (SyncState::On, Some(true) | None) => p.success,
+        _ => p.text_secondary,
+    }
+}
+
 /// One device: dot, nickname (editable in place), and «online» or «offline»; `online` is
 /// `None` for this device.
 fn device_row(
@@ -344,11 +353,7 @@ fn device_row(
 ) -> Option<Request> {
     let name = panel.display_name(id);
     ui.horizontal_wrapped(|ui| {
-        let color = match online {
-            Some(false) => p.text_secondary,
-            _ => p.success,
-        };
-        dot(ui, color.to_color32());
+        dot(ui, device_dot(p, &panel.state, online).to_color32());
         if panel.renaming.as_ref().is_some_and(|r| r.id == id) {
             return rename_field(ui, panel, id);
         }
@@ -453,5 +458,37 @@ fn blocked_section(ui: &mut Ui, p: &Palette, status: &Status) {
     theme::section_label(ui, p, "Not synced");
     for note in &status.blocked {
         ui.label(format!("{}: blocked ({})", note.path, note.reason));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Theme;
+
+    use super::*;
+    use crate::ui::theme::{Material, palette};
+
+    #[test]
+    fn should_colour_device_dots_only_while_sync_is_on() {
+        let p = palette(Theme::Dark, Material::Simulated);
+        for state in [
+            SyncState::Off,
+            SyncState::Starting,
+            SyncState::Error("boom".into()),
+        ] {
+            for online in [None, Some(true)] {
+                assert_eq!(
+                    device_dot(&p, &state, online),
+                    p.text_secondary,
+                    "{state:?}"
+                );
+            }
+        }
+        assert_eq!(device_dot(&p, &SyncState::On, Some(true)), p.success);
+        assert_eq!(device_dot(&p, &SyncState::On, None), p.success);
+        assert_eq!(
+            device_dot(&p, &SyncState::On, Some(false)),
+            p.text_secondary
+        );
     }
 }
