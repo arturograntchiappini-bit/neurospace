@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
 ### Added
 
 - New app icon: a pixel-art [N] in two colours.
@@ -99,5 +101,6 @@ First release.
 - A crash while a state file is written can leave a temporary file with the group secret or a snapshot: `ns sync leave` removes such leftovers (best effort, never failing the leave) and the engine removes stale ones when it starts.
 - A sync ticket contains the group secret and is a password: whoever holds it can join the group and read and write every note. `ns sync run` never logs a ticket or the secret.
 
-[Unreleased]: https://github.com/arturograntchiappini-bit/neurospace/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/arturograntchiappini-bit/neurospace/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/arturograntchiappini-bit/neurospace/compare/v0.1.0...v1.1.0
 [0.1.0]: https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0

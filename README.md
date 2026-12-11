@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Status: experimental, work in progress" src="https://img.shields.io/badge/status-experimental%20%C2%B7%20work%20in%20progress-orange">
-  <a href="https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue"></a>
+  <a href="https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v1.1.0"><img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-blue"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
   <img alt="Rust 1.98 or newer" src="https://img.shields.io/badge/rust-1.98%2B-orange">
   <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey">
@@ -28,7 +28,7 @@
 
 Neurospace is a note-taking application in the spirit of Obsidian: a folder of Markdown files, links between notes, a graph of those links and a simple desktop UI. Your devices sync directly with each other, with no account and no server, and AI agents are first-class users through a native gateway (an MCP server and a command line).
 
-Version 0.1.0, the first release. It runs on Windows and on Linux (macOS is not supported). The command line, the MCP server and sync are tested against real vaults; no person has used the desktop app interactively yet (see [Verified, and not](#verified-and-not)).
+Version 1.1.0, the second release (level 2: short invite codes with a QR, one-line install, a refined interface). It runs on Windows and on Linux (macOS is not supported). The command line, the MCP server and sync are tested against real vaults; no person has used the desktop app interactively yet (see [Verified, and not](#verified-and-not)).
 
 ## Contents
 
@@ -119,7 +119,7 @@ irm https://github.com/arturograntchiappini-bit/neurospace/releases/latest/downl
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
 ```
 
-The one-liners download the latest release, so they work once v1.1.0 is published as the latest release (v0.1.0 is a pre-release, which `latest` skips); until then, use the manual install below.
+The one-liners download the latest release (v1.1.0), so they work with no manual step.
 
 **What the script does**
 
@@ -143,12 +143,12 @@ Releases are built by CI: pushing a `v*` tag runs [`.github/workflows/release.ym
 
 ### Manual install
 
-1. Download the release asset for your system from the [v0.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0):
+1. Download the release asset for your system from the [v1.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v1.1.0):
 
    | System | Asset | Contents |
    | --- | --- | --- |
-   | Windows | `neurospace-0.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
-   | Linux | `neurospace-0.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
+   | Windows | `neurospace-1.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
+   | Linux | `neurospace-1.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
 
 2. **Windows:** unzip it, run `neurospace.exe`, and put `ns.exe` somewhere on your `PATH`. **Linux:** unpack it (`tar -xzf`) and run the install commands under [Install and build](#install-and-build).
 3. Run `neurospace` and pick a folder of Markdown notes (or run `neurospace <VAULT_DIR>`). To look around first, open a copy of [`docs/demo-vault`](docs/demo-vault) from a checkout of this repository.
@@ -174,7 +174,7 @@ or in Windows PowerShell:
 docker run --rm -v "${PWD}:/src" -w /src -v ns-release-target:/target -v ns-release-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-bullseye sh scripts/linux-release.sh
 ```
 
-It writes `dist/neurospace-0.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and every `*-LICENSE.txt` font licence. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
+It writes `dist/neurospace-1.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and every `*-LICENSE.txt` font licence. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
 
 ```sh
 install -Dm755 neurospace ~/.local/bin/neurospace
