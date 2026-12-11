@@ -129,11 +129,14 @@ shot sync-window 1440 900
 # Sync window with an invite: the code comes from this throwaway container's state
 # (NS_STATE_DIR) and is cancelled at once, so no real invite or ticket is published.
 # Coordinates are for the 1440x900 window; check them against the sync window after UI changes.
-click 608 463
+click 608 452
 sleep 3
+# Open "Show QR and full ticket", then paint over the code, the QR and the ticket (with its address).
+click 592 495
+sleep 2
 shot sync-invite 1440 900
-# The invite is cancelled when the app stops below; the code is still painted over.
-mask sync-invite 496 478 440 40
+mask sync-invite 496 184 444 38
+mask sync-invite 496 322 444 326
 key Escape
 sleep 1
 show_graph graph-dark
