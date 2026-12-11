@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New app icon: a pixel-art [N] in two colours.
 - New look: Inter for the interface, iA Writer Quattro S for the note text, JetBrains Mono for code, Lucide icons and Noto Emoji, with a centred editor column. Emoji now show in notes, file names and the tree. Every font ships with its licence in both release archives, including egui's default Ubuntu Light and Hack.
 - Top bar regrouped, with an Edit/Preview/Graph view switcher and a sync pill that says what sync is doing; it keeps working with icons only in a small window.
 - Sidebar header with icon buttons for new note and New folder, and guide lines in the file tree.

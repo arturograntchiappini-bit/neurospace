@@ -64,7 +64,7 @@ fn should_show_named_logo_above_folder_picker_when_on_welcome() {
     let logo = harness.get_by_role_and_label(Role::Image, "Neurospace");
     let picker = harness.get_by_label("Open a folder");
     assert!(logo.rect().bottom() <= picker.rect().top());
-    assert_eq!(logo.rect().height(), 96.0);
+    assert_eq!(logo.rect().height(), 128.0);
 }
 
 #[test]

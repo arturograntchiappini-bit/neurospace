@@ -63,8 +63,8 @@ pub const CARD_WIDTH: f32 = 420.0;
 pub const CARD_GAP: f32 = 16.0;
 /// Padding inside a welcome card, in points.
 pub const CARD_PADDING: i8 = 24;
-/// Side of the logo on the welcome screen, in points.
-pub const LOGO_SIZE: f32 = 96.0;
+/// Side of the logo on the welcome screen, in points: 4 physical pixels per art pixel at zoom 1.
+pub const LOGO_SIZE: f32 = 128.0;
 /// Window width from which the three welcome cards sit in one row, in points.
 pub const WELCOME_ROW_MIN: f32 = 900.0;
 /// Widest the row of three welcome cards grows, in points.
