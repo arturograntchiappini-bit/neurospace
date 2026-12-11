@@ -4,13 +4,14 @@
 //! A ticket carries the group secret: it appears only in `SyncPanel::ticket` and in the
 //! messages that carry it, and every `Debug` impl below prints `<redacted>` in its place.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::mem;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ns_sync::{InviteInput, InviteState, NetMode, Status, parse_invite_input};
+use ns_sync::{InviteInput, InviteState, NetMode, Status, parse_invite_input, sanitize_name};
 
 use crate::log;
 use crate::state::panels::counted;
@@ -73,6 +74,14 @@ pub trait SyncControl: Send {
     fn stop(&mut self);
     /// The saved network mode.
     fn mode(&self) -> NetMode;
+    /// The local device nicknames by device id; none by default.
+    fn names(&mut self) -> Result<BTreeMap<String, String>, String> {
+        Ok(BTreeMap::new())
+    }
+    /// Saves the local device nicknames.
+    fn save_names(&mut self, _names: &BTreeMap<String, String>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Something the window asks the worker to do.
@@ -93,6 +102,10 @@ pub enum Request {
     SetMode(NetMode),
     /// Read the status again.
     RefreshStatus,
+    /// Read the local device nicknames.
+    LoadNames,
+    /// Save these local device nicknames.
+    SaveNames(BTreeMap<String, String>),
     /// Stop the engine and end the worker.
     Stop,
 }
@@ -108,6 +121,8 @@ impl fmt::Debug for Request {
             Request::Leave => out.write_str("Leave"),
             Request::SetMode(mode) => out.debug_tuple("SetMode").field(mode).finish(),
             Request::RefreshStatus => out.write_str("RefreshStatus"),
+            Request::LoadNames => out.write_str("LoadNames"),
+            Request::SaveNames(_) => out.write_str("SaveNames(<names>)"),
             Request::Stop => out.write_str("Stop"),
         }
     }
@@ -133,6 +148,8 @@ pub enum Reply {
     ModeSet(Result<StartOutcome, String>),
     /// What a refresh found out.
     Status(EngineStatus),
+    /// The device nicknames now on disk, or why they could not be read or saved.
+    Names(Result<BTreeMap<String, String>, String>),
     /// The worker ended.
     Stopped,
 }
@@ -153,6 +170,7 @@ impl fmt::Debug for Reply {
             Reply::Left(result) => out.debug_tuple("Left").field(result).finish(),
             Reply::ModeSet(result) => out.debug_tuple("ModeSet").field(result).finish(),
             Reply::Status(status) => out.debug_tuple("Status").field(status).finish(),
+            Reply::Names(result) => write!(out, "Names({})", result.is_ok()),
             Reply::Stopped => out.write_str("Stopped"),
         }
     }
@@ -270,6 +288,10 @@ fn answer(control: &mut dyn SyncControl, request: Request) -> Option<Reply> {
         Request::Leave => Reply::Left(control.leave()),
         Request::SetMode(mode) => Reply::ModeSet(control.set_mode(mode)),
         Request::RefreshStatus => Reply::Status(control.status()),
+        Request::LoadNames => Reply::Names(control.names()),
+        Request::SaveNames(names) => {
+            Reply::Names(control.save_names(&names).and_then(|()| control.names()))
+        }
         Request::Stop => return None,
     })
 }
@@ -287,6 +309,44 @@ pub enum SyncState {
     HandledElsewhere,
     /// Starting the engine failed; the text says why.
     Error(String),
+}
+
+/// The colour of the dot in the sync pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PillTone {
+    /// Synced: green.
+    Success,
+    /// Syncing: amber.
+    Warning,
+    /// Offline: grey.
+    Quiet,
+    /// Error: red.
+    Danger,
+    /// Sync off: no dot.
+    None,
+}
+
+/// The sync pill of the top bar: a state word, its dot and the tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncPill {
+    /// «Synced», «Syncing…», «Offline», «No devices», «Sync off», «Sync error», «Sync: starting…»
+    /// or «Sync: other app».
+    pub label: &'static str,
+    /// Colour of the dot.
+    pub tone: PillTone,
+    /// The state and its detail (peers online, or why there is no sync): the one tooltip.
+    pub tooltip: String,
+}
+
+impl SyncPill {
+    /// The label for screen readers: always says it is about sync.
+    pub fn accessible_name(&self) -> String {
+        if self.label.starts_with("Sync ") || self.label.starts_with("Sync:") {
+            self.label.to_owned()
+        } else {
+            format!("Sync: {}", self.label)
+        }
+    }
 }
 
 /// The invite code on screen.
@@ -310,6 +370,17 @@ impl fmt::Debug for InviteView {
     }
 }
 
+/// An inline rename in progress.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renaming {
+    /// The device being renamed.
+    pub id: String,
+    /// The text typed so far.
+    pub text: String,
+    /// The field still has to take the keyboard focus.
+    pub focus_pending: bool,
+}
+
 /// What the sync window shows and edits.
 pub struct SyncPanel {
     /// Where the engine stands.
@@ -331,6 +402,17 @@ pub struct SyncPanel {
     pub mode: NetMode,
     /// Why the last request failed.
     pub error: Option<String>,
+    /// Local device nicknames by device id (never sent to a peer).
+    pub names: BTreeMap<String, String>,
+    /// Said under the device list when the nicknames could not be read or saved.
+    pub names_note: Option<&'static str>,
+    /// The device being renamed and the text typed so far.
+    pub renaming: Option<Renaming>,
+    /// Whether the join form is open.
+    pub join_open: bool,
+    /// Whether «Turn sync off» is waiting for its confirmation.
+    pub confirm_off: bool,
+    names_requested: bool,
     pending_mode: Option<NetMode>,
     refreshing: bool,
     retry_start: bool,
@@ -349,6 +431,12 @@ impl Default for SyncPanel {
             status: None,
             mode: NetMode::Internet,
             error: None,
+            names: BTreeMap::new(),
+            names_note: None,
+            renaming: None,
+            join_open: false,
+            confirm_off: false,
+            names_requested: false,
             pending_mode: None,
             refreshing: false,
             retry_start: false,
@@ -373,6 +461,9 @@ impl fmt::Debug for SyncPanel {
     }
 }
 
+const DEFAULT_NAME_HEX: usize = 6;
+const NAMES_NOTE: &str = "Device names could not be read or saved; showing default names.";
+
 fn busy_text(request: &Request) -> Option<&'static str> {
     match request {
         Request::Invite | Request::InviteCode => Some("Creating invite…"),
@@ -382,7 +473,12 @@ fn busy_text(request: &Request) -> Option<&'static str> {
         Request::Join(_) => Some("Joining…"),
         Request::Leave => Some("Turning sync off…"),
         Request::SetMode(_) => Some("Switching mode…"),
-        Request::Start | Request::CancelInvite | Request::RefreshStatus | Request::Stop => None,
+        Request::Start
+        | Request::CancelInvite
+        | Request::RefreshStatus
+        | Request::LoadNames
+        | Request::SaveNames(_)
+        | Request::Stop => None,
     }
 }
 
@@ -415,15 +511,67 @@ impl SyncPanel {
                 panel.join_text.clear();
                 panel.state = SyncState::On;
             }),
-            Reply::Left(result) => self.finish(result, |panel, ()| {
-                panel.state = SyncState::Off;
-                panel.ticket = None;
-                panel.invite = None;
-                panel.ticket_open = false;
-                panel.status = None;
-            }),
+            Reply::Left(result) => self.finish(result, Self::left),
             Reply::ModeSet(result) => self.set_mode_done(result),
             Reply::Status(found) => self.status_found(found),
+            Reply::Names(result) => self.names_read(result),
+        }
+    }
+
+    fn left(&mut self, (): ()) {
+        self.state = SyncState::Off;
+        self.ticket = None;
+        self.invite = None;
+        self.ticket_open = false;
+        self.confirm_off = false;
+        self.join_open = false;
+        self.names.clear();
+        self.status = None;
+    }
+
+    fn names_read(&mut self, result: Result<BTreeMap<String, String>, String>) {
+        self.names_note = result.is_err().then_some(NAMES_NOTE);
+        // An unreadable file or a failed save keeps what was shown: nicknames are never dropped.
+        if let Ok(names) = result {
+            self.names = names;
+        }
+    }
+
+    /// Forgets the half-finished questions of the window (turn off, rename, join form).
+    pub fn window_closed(&mut self) {
+        self.confirm_off = false;
+        self.renaming = None;
+        self.join_open = false;
+    }
+
+    /// The name a device has until it gets a nickname: `Device <first 6 hex digits>`.
+    pub fn default_name(id: &str) -> String {
+        let short: String = id.chars().take(DEFAULT_NAME_HEX).collect();
+        format!("Device {short}")
+    }
+
+    /// The nickname of device `id`, or its default name.
+    pub fn display_name(&self, id: &str) -> String {
+        let nickname = self.names.get(id);
+        nickname.cloned().unwrap_or_else(|| Self::default_name(id))
+    }
+
+    /// The nicknames with `raw` as the new name of `id`: sanitised, and an empty name removes
+    /// the nickname so the default shows again. Also what the window shows from now on.
+    pub fn renamed(&mut self, id: &str, raw: &str) -> BTreeMap<String, String> {
+        let name = sanitize_name(raw);
+        if name.is_empty() {
+            self.names.remove(id);
+        } else {
+            self.names.insert(id.to_owned(), name);
+        }
+        self.names.clone()
+    }
+
+    /// Asks once per vault for the nicknames.
+    pub fn load_names_once(&mut self, worker: &SyncWorker) {
+        if !std::mem::replace(&mut self.names_requested, true) {
+            worker.send(Request::LoadNames);
         }
     }
 
@@ -504,18 +652,35 @@ impl SyncPanel {
         });
     }
 
-    /// One line for the status strip.
-    pub fn summary(&self) -> String {
+    /// What the top bar's sync pill shows (spec 5.3).
+    pub fn pill(&self) -> SyncPill {
+        let pill = |label, tone, detail: &str| SyncPill {
+            label,
+            tone,
+            tooltip: format!("{label}: {detail}"),
+        };
         match (&self.state, &self.status) {
-            (SyncState::Off, _) => "Sync off".to_owned(),
-            (SyncState::HandledElsewhere, _) => "Sync handled by another process".to_owned(),
-            (SyncState::Error(_), _) => "Sync error".to_owned(),
-            (SyncState::On, Some(status)) => {
+            (SyncState::Off, _) => pill("Sync off", PillTone::None, "open Sync to set it up"),
+            (SyncState::Error(why), _) => pill("Sync error", PillTone::Danger, why),
+            (SyncState::HandledElsewhere, None) => pill(
+                "Sync: other app",
+                PillTone::Quiet,
+                "another process runs the engine",
+            ),
+            (SyncState::On | SyncState::HandledElsewhere, Some(status)) => {
                 let online = status.peers.iter().filter(|peer| peer.connected).count();
                 let peers = counted(status.peers.len(), "peer", "peers");
-                format!("Sync: {online} of {peers} online")
+                let detail = format!("{online} of {peers} online");
+                match (status.busy, online, status.peers.is_empty()) {
+                    (true, _, _) => pill("Syncing…", PillTone::Warning, &detail),
+                    (false, _, true) => {
+                        pill("No devices", PillTone::Quiet, "no device is paired yet")
+                    }
+                    (false, 0, false) => pill("Offline", PillTone::Quiet, &detail),
+                    (false, _, false) => pill("Synced", PillTone::Success, &detail),
+                }
             }
-            (SyncState::On | SyncState::Starting, _) => "Sync starting…".to_owned(),
+            _ => pill("Sync: starting…", PillTone::Quiet, "the engine is starting"),
         }
     }
 
@@ -776,7 +941,30 @@ mod tests {
         let mut panel = SyncPanel::default();
         apply_next(&mut panel, &worker);
         assert_eq!(panel.state, SyncState::HandledElsewhere);
-        assert_eq!(panel.summary(), "Sync handled by another process");
+        let pill = panel.pill();
+        assert_eq!(
+            (pill.label, pill.tone),
+            ("Sync: other app", PillTone::Quiet)
+        );
+    }
+
+    #[test]
+    fn should_show_no_devices_when_sync_is_on_without_paired_peers() {
+        let mut panel = SyncPanel::default();
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        panel.apply(running(&[]));
+        let pill = panel.pill();
+        assert_eq!((pill.label, pill.tone), ("No devices", PillTone::Quiet));
+    }
+
+    #[test]
+    fn should_name_the_pill_with_its_context_for_screen_readers() {
+        let mut panel = SyncPanel::default();
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        panel.apply(running(&[false]));
+        assert_eq!(panel.pill().accessible_name(), "Sync: Offline");
+        panel.apply(Reply::NotConfigured);
+        assert_eq!(panel.pill().accessible_name(), "Sync off");
     }
 
     #[test]
@@ -842,21 +1030,50 @@ mod tests {
     }
 
     #[test]
-    fn should_count_online_peers_in_summary() {
+    fn should_show_synced_with_a_green_dot_when_a_peer_is_online() {
         let mut panel = SyncPanel::default();
         panel.apply(Reply::Started(Ok(StartOutcome::Started)));
         panel.apply(running(&[true, false, true]));
-        assert_eq!(panel.summary(), "Sync: 2 of 3 peers online");
+        let pill = panel.pill();
+        assert_eq!((pill.label, pill.tone), ("Synced", PillTone::Success));
+        assert_eq!(pill.tooltip, "Synced: 2 of 3 peers online");
     }
 
     #[test]
-    fn should_summarise_every_state_in_words() {
+    fn should_show_offline_with_a_grey_dot_when_no_peer_is_online() {
         let mut panel = SyncPanel::default();
-        assert_eq!(panel.summary(), "Sync starting…");
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        panel.apply(running(&[false]));
+        let pill = panel.pill();
+        assert_eq!((pill.label, pill.tone), ("Offline", PillTone::Quiet));
+        assert_eq!(pill.tooltip, "Offline: 0 of 1 peer online");
+    }
+
+    #[test]
+    fn should_show_syncing_with_an_amber_dot_only_while_a_round_runs() {
+        let mut panel = SyncPanel::default();
+        let starting = panel.pill();
+        // Starting is not work: neutral, never «Syncing…».
+        assert_eq!(
+            (starting.label, starting.tone),
+            ("Sync: starting…", PillTone::Quiet)
+        );
+        panel.apply(Reply::Started(Ok(StartOutcome::Started)));
+        let mut status = status_with_peers(&[true]);
+        status.busy = true;
+        panel.apply(Reply::Status(EngineStatus::Running(status)));
+        assert_eq!(panel.pill().label, "Syncing…");
+    }
+
+    #[test]
+    fn should_show_sync_off_without_a_dot_and_sync_error_with_a_red_one() {
+        let mut panel = SyncPanel::default();
         panel.apply(Reply::NotConfigured);
-        assert_eq!(panel.summary(), "Sync off");
+        let off = panel.pill();
+        assert_eq!((off.label, off.tone), ("Sync off", PillTone::None));
         panel.apply(Reply::Started(Err("boom".into())));
-        assert_eq!(panel.summary(), "Sync error");
+        let error = panel.pill();
+        assert_eq!((error.label, error.tone), ("Sync error", PillTone::Danger));
     }
 
     #[test]
@@ -1061,7 +1278,7 @@ mod tests {
             panel.state,
             SyncState::Error("the engine ended on its own".into())
         );
-        assert_eq!(panel.summary(), "Sync error");
+        assert_eq!(panel.pill().label, "Sync error");
         assert_eq!(panel.status, None);
     }
 
@@ -1084,7 +1301,7 @@ mod tests {
         let mut panel = running_panel();
         panel.apply(running(&[true]));
         panel.apply(Reply::Status(EngineStatus::Unknown));
-        assert_eq!(panel.summary(), "Sync: 1 of 1 peer online");
+        assert_eq!(panel.pill().tooltip, "Synced: 1 of 1 peer online");
     }
 
     #[test]
@@ -1156,5 +1373,44 @@ mod tests {
             Some(Duration::from_secs(2))
         );
         assert!(panel.refreshing);
+    }
+
+    const PEER: &str = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+
+    #[test]
+    fn should_name_a_device_by_its_first_six_hex_digits_until_it_has_a_nickname() {
+        let mut panel = SyncPanel::default();
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
+        panel.names.insert(PEER.to_owned(), "Laptop".to_owned());
+        assert_eq!(panel.display_name(PEER), "Laptop");
+    }
+
+    #[test]
+    fn should_keep_default_names_and_say_so_when_the_names_cannot_be_read() {
+        let mut panel = SyncPanel::default();
+        panel.apply(Reply::Names(Err("corrupt".to_owned())));
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
+        assert!(panel.names_note.is_some());
+        panel.apply(Reply::Names(Ok(BTreeMap::new())));
+        assert!(panel.names_note.is_none());
+    }
+
+    #[test]
+    fn should_keep_the_nicknames_when_a_save_fails() {
+        let mut panel = SyncPanel::default();
+        panel.names.insert(PEER.to_owned(), "Laptop".to_owned());
+        panel.apply(Reply::Names(Err("disk full".to_owned())));
+        assert_eq!(panel.display_name(PEER), "Laptop");
+        assert!(panel.names_note.is_some());
+    }
+
+    #[test]
+    fn should_sanitise_a_rename_and_drop_an_empty_one() {
+        let mut panel = SyncPanel::default();
+        let saved = panel.renamed(PEER, "  Work\u{7} laptop ");
+        assert_eq!(saved.get(PEER).map(String::as_str), Some("Work laptop"));
+        assert_eq!(panel.display_name(PEER), "Work laptop");
+        assert!(panel.renamed(PEER, "   ").is_empty());
+        assert_eq!(panel.display_name(PEER), "Device a1b2c3");
     }
 }

@@ -7,7 +7,6 @@ use crate::state::{NoteAction, QuickOpen};
 use crate::ui::theme::{self, Palette};
 
 const POPUP_WIDTH: f32 = 420.0;
-const POPUP_PADDING: i8 = 20;
 const FIELD_HINT: &str = "Find a note";
 
 /// Shows the popup while `quick` is `Some`. Returns the action to run when a note was chosen;
@@ -20,7 +19,7 @@ pub fn show(
 ) -> Option<NoteAction> {
     let open = quick.as_mut()?;
     let matches = open.matches(workspace);
-    let frame = theme::document_frame(p).inner_margin(Margin::same(POPUP_PADDING));
+    let frame = theme::document_frame(p).inner_margin(Margin::same(theme::DIALOG_PADDING));
     let modal = Modal::new(Id::unique("quick_open"))
         .frame(frame)
         .show(ctx, |ui| contents(ui, p, open, &matches));

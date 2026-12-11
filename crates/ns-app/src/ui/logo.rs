@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 
 use eframe::egui::{ColorImage, Context, IconData, TextureHandle, TextureOptions};
 
-/// The 256 px rendering of `assets/logo/neurospace.svg`.
+/// The 256 px rendering of the pixel-art logo (`assets/logo/render.py`).
 const LOGO_PNG: &[u8] = include_bytes!("../../../../assets/logo/neurospace-256.png");
 
 fn decode() -> Result<IconData, String> {
@@ -32,7 +32,7 @@ impl Logo {
                 let icon = window_icon()?;
                 let size = [icon.width as usize, icon.height as usize];
                 let image = ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-                Some(ctx.load_texture("logo", image, TextureOptions::LINEAR))
+                Some(ctx.load_texture("logo", image, TextureOptions::NEAREST))
             })
             .as_ref()
     }
@@ -48,6 +48,12 @@ mod tests {
         assert_eq!((icon.width, icon.height), (256, 256));
         assert_eq!(icon.rgba.len(), 256 * 256 * 4);
         assert_eq!(icon.rgba[3], 0, "the top-left pixel is outside the tile");
+        let centre = (128 * 256 + 128) * 4;
+        let rgb = &icon.rgba[centre..centre + 4];
+        assert!(
+            rgb == [0x1A, 0x6A, 0xE0, 255] || rgb == [255; 4],
+            "the centre is tile or mark"
+        );
     }
 
     #[test]

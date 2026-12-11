@@ -638,7 +638,7 @@ Linux has no portable blur for a window (appendix A.5), so it always gets `Simul
 | Glass fill, `Opaque` | `#FFFFFF` 100 % | `#2C2C30` 100 % |
 | Document surface | `#FFFFFF` | `#232325` |
 | Primary text | `#1C1C1E` | `#F5F5F7` |
-| Secondary text | `#3C3C43` | `#C8C8D2` |
+| Secondary text | `#3C3C43` | `#D8D8E2` |
 | Accent text (links, selected item) | `#0940A0` | `#B8D3FF` |
 | Graph edge (opaque; ≥ 3:1 non-text contrast on the document surface) | `#8A8A90` | `#77777D` |
 | Hairline | white 35 % | white 8 % |

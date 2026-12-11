@@ -48,6 +48,12 @@ fn is_format_char(c: char) -> bool {
 /// Removes what cannot be in a folder name, trims spaces and dots, keeps at most 64 characters;
 /// an empty result or a Windows reserved name becomes `Shared vault`.
 pub fn sanitize_vault_name(raw: &str) -> String {
+    usable_vault_name(raw).unwrap_or_else(|| DEFAULT_NAME.to_owned())
+}
+
+/// What `sanitize_vault_name` keeps of `raw`, or `None` when nothing usable is left (empty, or a
+/// Windows reserved name).
+pub fn usable_vault_name(raw: &str) -> Option<String> {
     let edge = |c: char| c == ' ' || c == '.';
     let kept: String = raw
         .chars()
@@ -59,10 +65,7 @@ pub fn sanitize_vault_name(raw: &str) -> String {
         .take(NAME_MAX_CHARS)
         .collect();
     let name = cut.trim_matches(edge);
-    if name.is_empty() || is_reserved(name) {
-        return DEFAULT_NAME.to_owned();
-    }
-    name.to_owned()
+    (!name.is_empty() && !is_reserved(name)).then(|| name.to_owned())
 }
 
 /// The first of `name`, `name (2)`, `name (3)`… that does not exist under `parent`.

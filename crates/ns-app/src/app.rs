@@ -15,6 +15,7 @@ use raw_window_handle::HasWindowHandle;
 use crate::log;
 use crate::platform;
 use crate::state::join_flow;
+use crate::state::panels::ViewMode;
 use crate::state::sync_panel::SyncControl;
 use crate::state::welcome::WelcomeForm;
 use crate::state::{
@@ -29,6 +30,7 @@ use crate::ui::logo::Logo;
 use crate::ui::menu::{self, MenuOutcome};
 use crate::ui::shell::{self, Sidebars, Strip, TopBar, TopBarOutcome};
 use crate::ui::theme::{self, Material, Palette};
+use crate::ui::top_bar::VaultChoice;
 use crate::ui::welcome::{self, WelcomeAction, WelcomeInputs};
 use crate::ui::{dialogs, inspector, quick_open, sidebar};
 
@@ -103,6 +105,8 @@ pub struct NeurospaceApp {
     mica_key: Option<(bool, bool)>,
     close_warning: Option<String>,
     sync: SyncHost,
+    /// Added to the real time notices and the reloader see; only tests move it.
+    clock_skew: Duration,
 }
 
 /// The engine control of a vault: built on the opening thread, never on the UI thread.
@@ -154,6 +158,7 @@ impl NeurospaceApp {
             mica_key: None,
             close_warning: None,
             sync: SyncHost::new(factory),
+            clock_skew: Duration::ZERO,
         };
         app.welcome.notice = notice;
         app.sync_context(ctx);
@@ -161,6 +166,22 @@ impl NeurospaceApp {
             app.open_vault(path);
         }
         app
+    }
+
+    /// The time the app works by: the real clock plus the skew a test set.
+    fn now(&self) -> Instant {
+        Instant::now() + self.clock_skew
+    }
+
+    /// Moves the app's clock forward, so a test can pass the six seconds of an informational
+    /// notice without sleeping.
+    pub fn advance_clock(&mut self, by: Duration) {
+        self.clock_skew += by;
+    }
+
+    /// Shows `notice` as if the app had posted it. Used by tests.
+    pub fn post_notice(&mut self, notice: Notice) {
+        self.notices.post(notice, self.now());
     }
 
     /// The material behind the glass panels (spec 9.6).
@@ -316,7 +337,7 @@ impl NeurospaceApp {
         if let Err(error) = self.settings.save(&self.settings_path) {
             log::record(&format!("could not save settings: {error}"));
             let notice = Notice::error(format!("Could not save settings: {error}"));
-            self.notices.post(notice, Instant::now());
+            self.notices.post(notice, self.now());
         }
     }
 
@@ -329,6 +350,7 @@ impl NeurospaceApp {
     pub fn open_vault_and_join(&mut self, path: PathBuf, ticket: Option<String>) {
         let path = std::path::absolute(&path).unwrap_or(path);
         self.welcome.cancel_picker();
+        self.welcome.create.cancel_picker();
         self.welcome.join.cancel();
         let (root, ctx) = (path.clone(), self.ctx.clone());
         let wake = ctx.clone();
@@ -402,7 +424,7 @@ impl NeurospaceApp {
                     "Could not watch the vault folder: {error}. \
                      External changes will not appear until you reopen the vault"
                 ));
-                self.notices.post(notice, Instant::now());
+                self.notices.post(notice, self.now());
                 None
             }
         }
@@ -442,6 +464,8 @@ impl NeurospaceApp {
             show_opening(ui);
             return;
         }
+        let now = self.now();
+        shell::notice_strip(ui, palette, &mut self.notices, now);
         let recent = &self.settings.recent_vaults;
         match welcome::show(
             ui,
@@ -464,22 +488,19 @@ impl NeurospaceApp {
 
     fn show_vault(&mut self, ui: &mut Ui, palette: &Palette) {
         self.tick_vault(ui.ctx());
-        let name = self.vault_name();
+        let (name, now) = (self.vault_name(), self.now());
         let Screen::Vault(workspace) = &mut self.screen else {
             return;
         };
         let bar = TopBar {
-            vault_name: &name,
+            vault: (&name, workspace.vault().root()),
             sidebars: &mut self.view.sidebars,
             settings: &mut self.settings,
-            preview: self.view.editor.preview,
+            mode: ViewMode::current(self.view.editor.preview, self.view.graph),
+            sync: &self.sync.panel.pill(),
         };
         let bar_outcome = shell::top_bar(ui, palette, bar);
-        let strip = Strip {
-            workspace,
-            sync_summary: &self.sync.panel.summary(),
-        };
-        let strip_opens_sync = shell::status_strip(ui, palette, &mut self.notices, strip);
+        shell::status_strip(ui, palette, &mut self.notices, Strip { workspace, now });
         let side = show_panels(ui, palette, workspace, &mut self.view);
         let centre = shell::document_area(ui, palette, |ui| {
             show_centre(ui, palette, workspace, &mut self.view)
@@ -488,7 +509,7 @@ impl NeurospaceApp {
         self.view.graph &= !created;
         let found = quick_open::show(ui.ctx(), palette, &mut self.view.quick_open, workspace);
         let from_graph = self.view.graph && side.is_none() && centre.is_some();
-        self.show_sync_window(ui.ctx(), palette, strip_opens_sync);
+        self.show_sync_window(ui.ctx(), palette);
         self.run_action(side.or(centre).or(found), from_graph);
         self.schedule_autosave(ui.ctx());
         self.apply_bar(bar_outcome);
@@ -497,10 +518,10 @@ impl NeurospaceApp {
 
     /// Shows what the workspace did on its own (text moved to a conflict note); returns the texts.
     fn post_workspace_notices(&mut self) -> Vec<String> {
+        let now = self.now();
         let Screen::Vault(workspace) = &mut self.screen else {
             return Vec::new();
         };
-        let now = Instant::now();
         let mut texts = Vec::new();
         for notice in workspace.take_notices() {
             texts.push(notice.text.clone());
@@ -510,8 +531,7 @@ impl NeurospaceApp {
     }
 
     /// Opens the sync window when `opened` and draws it while it is open.
-    fn show_sync_window(&mut self, ctx: &Context, palette: &Palette, opened: bool) {
-        self.sync.window_open |= opened;
+    fn show_sync_window(&mut self, ctx: &Context, palette: &Palette) {
         let motion = self.settings.reduce_motion;
         self.sync.show_window(ctx, palette, motion);
     }
@@ -529,14 +549,14 @@ impl NeurospaceApp {
             self.view.editor.preview &= !from_graph;
         }
         if let Some(notice) = notice {
-            self.notices.post(notice, Instant::now());
+            self.notices.post(notice, self.now());
         }
     }
 
     /// Saves when the autosave delay has passed or the window lost focus; follows the folder;
     /// hands the motion setting to the graph.
     fn tick_vault(&mut self, ctx: &Context) {
-        let now = Instant::now();
+        let now = self.now();
         let reduce_motion = self.settings.reduce_motion;
         self.view.graph_view.set_reduce_motion(reduce_motion);
         let focused = ctx.input(|input| input.focused);
@@ -574,7 +594,7 @@ impl NeurospaceApp {
     /// Saves the open note. Nothing is written when the file changed under it: the reloader is
     /// told to look at the folder and the user is told why. True when nothing unsaved remains.
     fn save_open_note(&mut self) -> bool {
-        let now = Instant::now();
+        let now = self.now();
         let Screen::Vault(workspace) = &mut self.screen else {
             return true;
         };
@@ -604,7 +624,7 @@ impl NeurospaceApp {
     /// works the close is cancelled and says so; asking again while that notice shows quits, after
     /// writing the text to a recovery file as a last resort.
     fn handle_close_request(&mut self, ctx: &Context) {
-        let now = Instant::now();
+        let now = self.now();
         let warned = self.close_warning.take();
         let shown = self.notices.current(now).map(|notice| &notice.text);
         if warned.as_ref().is_some_and(|text| Some(text) == shown) {
@@ -674,10 +694,33 @@ impl NeurospaceApp {
         if outcome.quick_open {
             self.open_quick_open();
         }
-        self.view.editor.preview ^= outcome.toggle_preview;
-        self.view.graph ^= outcome.toggle_graph;
+        self.show_view(outcome.set_view);
         self.sync.window_open |= outcome.open_sync;
         self.apply_menu(outcome.menu);
+        self.apply_vault_choice(outcome.vault);
+    }
+
+    /// Shows `mode` if one was chosen; Preview and Edit also leave the graph.
+    fn show_view(&mut self, mode: Option<ViewMode>) {
+        let Some(mode) = mode else {
+            return;
+        };
+        self.view.graph = mode == ViewMode::Graph;
+        if mode != ViewMode::Graph {
+            self.view.editor.preview = mode == ViewMode::Preview;
+        }
+    }
+
+    fn apply_vault_choice(&mut self, choice: Option<VaultChoice>) {
+        match choice {
+            Some(VaultChoice::Recent(path)) => {
+                if self.flush_for_leaving() {
+                    self.open_vault(path);
+                }
+            }
+            Some(VaultChoice::Another) => self.leave_vault(),
+            None => {}
+        }
     }
 
     fn open_new_note_dialog(&mut self) {
@@ -707,6 +750,8 @@ impl NeurospaceApp {
         }
         self.view.editor.preview ^= pressed(ctx, Key::E);
         self.view.graph ^= pressed(ctx, Key::G);
+        self.view.sidebars.right ^=
+            pressed_with(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::L);
         if pressed(ctx, Key::F) {
             self.view.sidebars.left = true;
             ctx.memory_mut(|memory| memory.request_focus(sidebar::search_field_id()));
@@ -723,16 +768,22 @@ impl NeurospaceApp {
         if outcome.settings_changed {
             self.save_settings();
         }
-        if outcome.open_another_vault {
-            self.leave_vault();
-        }
+    }
+
+    /// Saves the open note and the settings before leaving the vault; false (with a notice) when
+    /// the text could not be kept.
+    fn flush_for_leaving(&mut self) -> bool {
+        let Err(text) = self.flush() else {
+            return true;
+        };
+        self.notices.post(Notice::error(text), self.now());
+        false
     }
 
     /// Closes the vault (after the shared shutdown steps) and returns to the welcome screen.
     /// The engine is asked to stop without waiting: the UI thread never blocks on it.
     fn leave_vault(&mut self) {
-        if let Err(text) = self.flush() {
-            self.notices.post(Notice::error(text), Instant::now());
+        if !self.flush_for_leaving() {
             return;
         }
         self.screen = Screen::Welcome;
@@ -742,7 +793,11 @@ impl NeurospaceApp {
 }
 
 fn pressed(ctx: &Context, key: Key) -> bool {
-    let shortcut = KeyboardShortcut::new(Modifiers::COMMAND, key);
+    pressed_with(ctx, Modifiers::COMMAND, key)
+}
+
+fn pressed_with(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
+    let shortcut = KeyboardShortcut::new(modifiers, key);
     ctx.input_mut(|input| input.consume_shortcut(&shortcut))
 }
 

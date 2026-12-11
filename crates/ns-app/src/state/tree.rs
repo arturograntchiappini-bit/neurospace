@@ -13,6 +13,8 @@ pub struct Folder {
     pub folders: Vec<Folder>,
     /// Notes in this folder, sorted by lowercase file name, then bytewise.
     pub notes: Vec<NotePath>,
+    /// Notes in this folder and in every folder below it; counted once, when the tree is built.
+    pub note_count: usize,
 }
 
 /// Builds the tree holding every given note.
@@ -56,6 +58,8 @@ fn sort(folder: &mut Folder) {
         (name.to_lowercase(), name.to_owned())
     });
     folder.folders.iter_mut().for_each(sort);
+    let below: usize = folder.folders.iter().map(|child| child.note_count).sum();
+    folder.note_count = folder.notes.len() + below;
 }
 
 fn file_name(note: &NotePath) -> &str {

@@ -8,8 +8,12 @@ use std::ops::Range;
 pub enum SpanKind {
     /// Ordinary text.
     Plain,
-    /// A `#` heading line.
-    Heading,
+    /// The text of a `#` heading line, with its level (1 to 6).
+    Heading(u8),
+    /// Text between `**` markers.
+    Strong,
+    /// Markdown syntax characters that frame text: `#`, `**`, `[[`, `]]`.
+    Syntax,
     /// A wikilink or Markdown link.
     Link,
     /// An inline code span or a fenced code block.
@@ -283,7 +287,14 @@ fn plain_spans(text: &str, range: Range<usize>, spans: &mut Vec<(Range<usize>, S
         let at_line_start = start == 0 || text.as_bytes()[start - 1] == b'\n';
         if at_line_start && is_heading(line) {
             let content = line.trim_end_matches('\n').len();
-            push_span(spans, start..start + content, SpanKind::Heading);
+            let marks = line.bytes().take_while(|&b| b == b'#').count() + 1;
+            push_span(spans, start..start + marks, SpanKind::Syntax);
+            let level = u8::try_from(marks - 1).unwrap_or(6);
+            push_span(
+                spans,
+                start + marks..start + content,
+                SpanKind::Heading(level),
+            );
             push_span(spans, start + content..start + line.len(), SpanKind::Plain);
         } else {
             line_spans(line, start, spans);
@@ -295,11 +306,63 @@ fn plain_spans(text: &str, range: Range<usize>, spans: &mut Vec<(Range<usize>, S
 fn line_spans(line: &str, base: usize, spans: &mut Vec<(Range<usize>, SpanKind)>) {
     let mut at = 0;
     while let Some(link) = next_link(line, at) {
-        push_span(spans, base + at..base + link.start, SpanKind::Plain);
-        push_span(spans, base + link.start..base + link.end, SpanKind::Link);
+        emphasis_spans(line, at..link.start, base, spans);
+        link_spans(line, link.clone(), base, spans);
         at = link.end;
     }
-    push_span(spans, base + at..base + line.len(), SpanKind::Plain);
+    emphasis_spans(line, at..line.len(), base, spans);
+}
+
+/// A wikilink as framing brackets around its text; a `[text](dest)` link stays whole.
+fn link_spans(
+    line: &str,
+    link: Range<usize>,
+    base: usize,
+    spans: &mut Vec<(Range<usize>, SpanKind)>,
+) {
+    let text = &line[link.clone()];
+    let open = text
+        .find("[[")
+        .filter(|&at| at <= 1 && text[..at].bytes().all(|b| b == b'!'));
+    let Some(open) = open.map(|at| link.start + at + 2) else {
+        push_span(spans, base + link.start..base + link.end, SpanKind::Link);
+        return;
+    };
+    push_span(spans, base + link.start..base + open, SpanKind::Syntax);
+    push_span(spans, base + open..base + link.end - 2, SpanKind::Link);
+    push_span(
+        spans,
+        base + link.end - 2..base + link.end,
+        SpanKind::Syntax,
+    );
+}
+
+/// Plain text in `range` of `line`, with `**strong**` pairs split out.
+fn emphasis_spans(
+    line: &str,
+    range: Range<usize>,
+    base: usize,
+    spans: &mut Vec<(Range<usize>, SpanKind)>,
+) {
+    let mut at = range.start;
+    while let Some(open) = line[at..range.end].find("**").map(|o| at + o) {
+        let close = line[open + 2..range.end].find("**").map(|c| open + 2 + c);
+        let Some(close) = close else {
+            break;
+        };
+        if close == open + 2 {
+            // `****` frames nothing: plain text, then on past it.
+            push_span(spans, base + at..base + close + 2, SpanKind::Plain);
+            at = close + 2;
+            continue;
+        }
+        push_span(spans, base + at..base + open, SpanKind::Plain);
+        push_span(spans, base + open..base + open + 2, SpanKind::Syntax);
+        push_span(spans, base + open + 2..base + close, SpanKind::Strong);
+        push_span(spans, base + close..base + close + 2, SpanKind::Syntax);
+        at = close + 2;
+    }
+    push_span(spans, base + at..base + range.end, SpanKind::Plain);
 }
 
 fn is_heading(line: &str) -> bool {
@@ -392,7 +455,7 @@ fn escape_label(label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::SpanKind::{Code, Heading, Link, Plain};
+    use super::SpanKind::{Code, Heading, Link, Plain, Strong, Syntax};
     use super::*;
 
     fn kinds(text: &str) -> Vec<(&str, SpanKind)> {
@@ -408,13 +471,42 @@ mod tests {
         assert_eq!(
             kinds(text),
             [
-                ("# T", Heading),
+                ("# ", Syntax),
+                ("T", Heading(1)),
                 ("\nsee ", Plain),
-                ("[[a]]", Link),
+                ("[[", Syntax),
+                ("a", Link),
+                ("]]", Syntax),
                 (" and ", Plain),
                 ("`[[b]]`", Code),
                 ("\n", Plain),
                 ("```\n[[c]]\n```\n", Code),
+            ]
+        );
+    }
+
+    #[test]
+    fn should_mark_heading_levels_and_quiet_syntax_characters() {
+        assert_eq!(kinds("## Two"), [("## ", Syntax), ("Two", Heading(2))]);
+        assert_eq!(kinds("###### Six")[1], ("Six", Heading(6)));
+        assert_eq!(
+            kinds("a **b** c"),
+            [
+                ("a ", Plain),
+                ("**", Syntax),
+                ("b", Strong),
+                ("**", Syntax),
+                (" c", Plain)
+            ]
+        );
+        assert_eq!(kinds("a ** b"), [("a ** b", Plain)]);
+        assert_eq!(
+            kinds("**** **b**"),
+            [
+                ("**** ", Plain),
+                ("**", Syntax),
+                ("b", Strong),
+                ("**", Syntax)
             ]
         );
     }
@@ -436,7 +528,10 @@ mod tests {
         assert_eq!(kinds("#nospace"), [("#nospace", Plain)]);
         assert_eq!(kinds("####### x"), [("####### x", Plain)]);
         assert_eq!(kinds("[t](d.md)"), [("[t](d.md)", Link)]);
-        assert_eq!(kinds("![[p.png]]"), [("![[p.png]]", Link)]);
+        assert_eq!(
+            kinds("![[p.png]]"),
+            [("![[", Syntax), ("p.png", Link), ("]]", Syntax)]
+        );
         assert_eq!(kinds("a `x\nb`"), [("a `x\nb`", Plain)]);
         assert_eq!(kinds("~~~\n[[u]]"), [("~~~\n[[u]]", Code)]);
         assert_eq!(kinds("`` a ` b ``"), [("`` a ` b ``", Code)]);

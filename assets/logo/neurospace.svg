@@ -1,106 +1,164 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="linear-gradient-1" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2c2c31"/>
-      <stop offset="1" stop-color="#141416"/>
-    </linearGradient>
-    <linearGradient id="linear-gradient-2" x1="512" y1="1" x2="512" y2="1023" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.32"/>
-      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.04"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.1"/>
-    </linearGradient>
-    <radialGradient id="radial-gradient-1" cx="512" cy="60" r="700" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.1"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="mark-filter-1" filterUnits="userSpaceOnUse" x="123.088" y="189.56" width="782.54" height="532.586" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="13"/></filter>
-    <filter id="mark-filter-2" filterUnits="userSpaceOnUse" x="185.04" y="174.96" width="669.6" height="669.6" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="40"/></filter>
-    <linearGradient id="mark-linear-gradient-1" x1="504.16" y1="610.56" x2="504.16" y2="763.284" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#4da3ff" stop-opacity="0.08"/>
-    </linearGradient>
-    <linearGradient id="mark-linear-gradient-2" x1="504.16" y1="601.56" x2="504.16" y2="772.284" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4da3ff"/>
-      <stop offset="1" stop-color="#0a6fe0"/>
-    </linearGradient>
-    <linearGradient id="mark-linear-gradient-3" x1="343.213" y1="594.88" x2="343.213" y2="715.898" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#4da3ff" stop-opacity="0.08"/>
-    </linearGradient>
-    <linearGradient id="mark-linear-gradient-4" x1="343.213" y1="585.88" x2="343.213" y2="724.898" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4da3ff"/>
-      <stop offset="1" stop-color="#0a6fe0"/>
-    </linearGradient>
-    <linearGradient id="mark-linear-gradient-5" x1="514.358" y1="230.56" x2="514.358" y2="681.146" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#4da3ff" stop-opacity="0.1"/>
-    </linearGradient>
-    <linearGradient id="mark-linear-gradient-6" x1="514.358" y1="219.56" x2="514.358" y2="692.146" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4da3ff"/>
-      <stop offset="1" stop-color="#0a6fe0"/>
-    </linearGradient>
-    <filter id="mark-filter-3" filterUnits="userSpaceOnUse" x="533.64" y="243.56" width="386.8" height="330.8" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="19"/></filter>
-    <linearGradient id="mark-linear-gradient-7" x1="475.04" y1="450.4" x2="475.04" y2="535.52" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5ab0ff"/>
-      <stop offset="1" stop-color="#0a6fe0"/>
-    </linearGradient>
-    <filter id="mark-filter-4" filterUnits="userSpaceOnUse" x="398" y="25" width="106" height="106" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="7"/></filter>
-    <filter id="mark-filter-5" filterUnits="userSpaceOnUse" x="877" y="615" width="94" height="94" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="6"/></filter>
-  </defs>
-  <title>Neurospace</title>
-  <g id="Tile_layer" data-name="Tile layer">
-    <path id="Tile" d="M232 0 L792 0 C920.13 0 1024 103.87 1024 232 L1024 792 C1024 920.13 920.13 1024 792 1024 L232 1024 C103.87 1024 0 920.13 0 792 L0 232 C0 103.87 103.87 0 232 0 Z" fill="url(#linear-gradient-1)"/>
-    <path id="Glass_edge" data-name="Glass edge" d="M232 4 L792 4 C917.921 4 1020 106.079 1020 232 L1020 792 C1020 917.921 917.921 1020 792 1020 L232 1020 C106.079 1020 4 917.921 4 792 L4 232 C4 106.079 106.079 4 232 4 Z" fill="none" stroke="url(#linear-gradient-2)" stroke-width="6" stroke-miterlimit="10"/>
-    <path id="Tile_light" data-name="Tile light" d="M232 0 L792 0 C920.13 0 1024 103.87 1024 232 L1024 792 C1024 920.13 920.13 1024 792 1024 L232 1024 C103.87 1024 0 920.13 0 792 L0 232 C0 103.87 103.87 0 232 0 Z" fill="url(#radial-gradient-1)"/>
-  </g>
-  <g id="Layer_1" data-name="Layer 1">
-    <g filter="url(#mark-filter-1)">
-      <path id="Shadow" d="M167.04 509.76 C150.24 408.96 206.24 308.16 307.04 268.96 C407.84 224.16 519.84 218.56 620.64 252.16 C721.44 280.16 822.24 341.76 855.84 431.36 C878.24 487.36 855.84 543.36 811.04 560.16 C788.64 599.36 721.44 599.36 687.84 588.16 C665.44 644.16 609.44 688.96 542.24 680 C486.24 672.16 452.64 644.16 430.24 610.56 C363.04 599.36 273.44 599.36 217.44 582.56 C183.84 571.36 170.4 543.36 167.04 509.76 Z" fill="#000000" opacity="0.55"/>
-    </g>
-    <g filter="url(#mark-filter-2)">
-      <circle id="Core_glow" data-name="Core glow" cx="519.84" cy="509.76" r="212.8" fill="#0a84ff" opacity="0.3"/>
-    </g>
-    <path id="Brainstem_base" data-name="Brainstem base" d="M448.16 610.56 C452.64 666.56 463.84 711.36 459.36 758.4 C486.24 767.36 517.6 762.88 537.76 753.92 C533.28 711.36 537.76 666.56 560.16 630.72 Z" fill="#1f2229"/>
-    <path id="Brainstem" d="M448.16 610.56 C452.64 666.56 463.84 711.36 459.36 758.4 C486.24 767.36 517.6 762.88 537.76 753.92 C533.28 711.36 537.76 666.56 560.16 630.72 Z" fill="url(#mark-linear-gradient-1)" stroke="url(#mark-linear-gradient-2)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="Cerebellum_base" data-name="Cerebellum base" d="M230.88 594.88 C210.72 655.36 273.44 718.08 363.04 715.84 C436.96 711.36 468.32 666.56 457.12 621.76 C403.36 637.44 307.04 635.2 230.88 594.88 Z" fill="#1f2229"/>
-    <path id="Cerebellum" d="M230.88 594.88 C210.72 655.36 273.44 718.08 363.04 715.84 C436.96 711.36 468.32 666.56 457.12 621.76 C403.36 637.44 307.04 635.2 230.88 594.88 Z" fill="url(#mark-linear-gradient-3)" stroke="url(#mark-linear-gradient-4)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="Cerebellum_grooves" data-name="Cerebellum grooves" d="M273.44 644.16 C329.44 666.56 396.64 666.56 430.24 644.16 M293.6 680 C340.64 695.68 396.64 693.44 430.24 675.52" fill="none" stroke="#eaf1ff" stroke-width="8" stroke-linecap="round" stroke-miterlimit="10" opacity="0.45"/>
-    <path id="Cerebrum_base" data-name="Cerebrum base" d="M167.04 509.76 C150.24 408.96 206.24 308.16 307.04 268.96 C407.84 224.16 519.84 218.56 620.64 252.16 C721.44 280.16 822.24 341.76 855.84 431.36 C878.24 487.36 855.84 543.36 811.04 560.16 C788.64 599.36 721.44 599.36 687.84 588.16 C665.44 644.16 609.44 688.96 542.24 680 C486.24 672.16 452.64 644.16 430.24 610.56 C363.04 599.36 273.44 599.36 217.44 582.56 C183.84 571.36 170.4 543.36 167.04 509.76 Z" fill="#1f2229"/>
-    <path id="Cerebrum" d="M167.04 509.76 C150.24 408.96 206.24 308.16 307.04 268.96 C407.84 224.16 519.84 218.56 620.64 252.16 C721.44 280.16 822.24 341.76 855.84 431.36 C878.24 487.36 855.84 543.36 811.04 560.16 C788.64 599.36 721.44 599.36 687.84 588.16 C665.44 644.16 609.44 688.96 542.24 680 C486.24 672.16 452.64 644.16 430.24 610.56 C363.04 599.36 273.44 599.36 217.44 582.56 C183.84 571.36 170.4 543.36 167.04 509.76 Z" fill="url(#mark-linear-gradient-5)" stroke="url(#mark-linear-gradient-6)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-    <g filter="url(#mark-filter-3)">
-      <ellipse id="Frontal_glow" data-name="Frontal glow" cx="727.04" cy="408.96" rx="134.4" ry="106.4" fill="#4da3ff" opacity="0.32"/>
-    </g>
-    <path id="Specular" d="M188.32 453.76 C177.12 386.56 226.4 321.6 313.76 292.48 C412.32 254.4 515.36 249.92 609.44 276.8" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-miterlimit="10" opacity="0.5"/>
-    <path id="Gyri_minor" data-name="Gyri minor" d="M273.44 296.96 C307.04 285.76 329.44 263.36 363.04 274.56 M430.24 352.96 C463.84 366.4 497.44 344 531.04 358.56 M654.24 296.96 C687.84 321.6 721.44 308.16 755.04 336.16 M721.44 487.36 C755.04 496.32 788.64 480.64 822.24 492.96 M230.88 431.36 C239.84 406.72 260 391.04 284.64 392.16 M497.44 599.36 C531.04 612.8 564.64 597.12 598.24 612.8 M631.84 453.76 C665.44 467.2 699.04 451.52 721.44 476.16 M340.64 509.76 C363.04 523.2 385.44 509.76 407.84 527.68" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
-    <path id="Gyri" d="M811.04 453.76 C766.24 453.76 755.04 408.96 710.24 420.16 C665.44 431.36 665.44 380.96 620.64 380.96 C592.64 380.96 581.44 358.56 564.64 344 M307.04 375.36 C351.84 366.4 363.04 310.4 419.04 314.88 C458.24 319.36 469.44 288 497.44 281.28 M217.44 487.36 C262.24 487.36 273.44 444.8 318.24 453.76 C363.04 462.72 368.64 422.4 407.84 433.6 M580.32 258.88 C555.68 299.2 575.84 319.36 564.64 344 M681.12 583.68 C631.84 543.36 587.04 529.92 542.24 509.76 M273.44 554.56 C329.44 543.36 363.04 571.36 419.04 560.16 M613.92 655.36 C569.12 628.48 573.6 590.4 604.96 576.96" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
-    <path id="Constellation" d="M363.04 274.56 L497.44 281.28 L531.04 358.56 L564.64 344 L755.04 336.16 L822.24 492.96 M284.64 392.16 L407.84 433.6 M598.24 612.8 L604.96 576.96 M531.04 358.56 L542.24 509.76" fill="none" stroke="#9cc8ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
-    <path id="Hub_links" data-name="Hub links" d="M475.04 492.96 L407.84 433.6 M475.04 492.96 L497.44 281.28 M475.04 492.96 L564.64 344 M475.04 492.96 L542.24 509.76 M475.04 492.96 L419.04 560.16 M475.04 492.96 L604.96 576.96" fill="none" stroke="#5ab0ff" stroke-width="6" stroke-linecap="round" stroke-miterlimit="10" stroke-dasharray="1 13" opacity="0.75"/>
-    <circle id="Dot_1" data-name="Dot 1" cx="363.04" cy="274.56" r="8.96" fill="#bbd8ff"/>
-    <circle id="Dot_2" data-name="Dot 2" cx="531.04" cy="358.56" r="8.96" fill="#bbd8ff"/>
-    <circle id="Dot_3" data-name="Dot 3" cx="755.04" cy="336.16" r="10.08" fill="#bbd8ff"/>
-    <circle id="Dot_4" data-name="Dot 4" cx="822.24" cy="492.96" r="10.08" fill="#bbd8ff"/>
-    <circle id="Dot_5" data-name="Dot 5" cx="284.64" cy="392.16" r="8.96" fill="#bbd8ff"/>
-    <circle id="Dot_6" data-name="Dot 6" cx="598.24" cy="612.8" r="8.96" fill="#bbd8ff"/>
-    <circle id="Node_a" data-name="Node a" cx="564.64" cy="344" r="17.92" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Node_b" data-name="Node b" cx="497.44" cy="281.28" r="15.68" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Node_c" data-name="Node c" cx="407.84" cy="433.6" r="15.68" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Node_d" data-name="Node d" cx="542.24" cy="509.76" r="15.68" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Node_e" data-name="Node e" cx="419.04" cy="560.16" r="15.68" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Node_f" data-name="Node f" cx="604.96" cy="576.96" r="15.68" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <circle id="Hub_halo_outer" data-name="Hub halo outer" cx="475.04" cy="492.96" r="123.2" fill="none" stroke="#7db8ff" stroke-width="3" stroke-miterlimit="10" opacity="0.28"/>
-    <circle id="Hub_halo" data-name="Hub halo" cx="475.04" cy="492.96" r="89.6" fill="none" stroke="#7db8ff" stroke-width="4" stroke-miterlimit="10" opacity="0.55"/>
-    <circle id="Hub" cx="475.04" cy="492.96" r="42.56" fill="url(#mark-linear-gradient-7)" stroke="#ffffff" stroke-width="9" stroke-miterlimit="10"/>
-    <circle id="Hub_core" data-name="Hub core" cx="475.04" cy="492.96" r="13.44" fill="#ffffff"/>
-    <path id="Orbit_arcs" data-name="Orbit arcs" d="M100.4 362.2 C155.798 210.03 290.637 100.844 451 78.3 M923.6 661.8 C868.202 813.97 733.363 923.156 573 945.7" fill="none" stroke="#3d95f5" stroke-width="4" stroke-linecap="round" stroke-miterlimit="10" opacity="0.4"/>
-    <path id="Orbit_ticks" data-name="Orbit ticks" d="M122 336 C187.034 201.46 319.819 112.682 469 104 M902 688 C836.966 822.54 704.181 911.318 555 920" fill="none" stroke="#3d95f5" stroke-width="10" stroke-miterlimit="10" stroke-dasharray="2 20" opacity="0.28"/>
-    <g filter="url(#mark-filter-4)">
-      <circle id="Satellite_glow_A" data-name="Satellite glow A" cx="451" cy="78" r="30" fill="#0a84ff" opacity="0.7"/>
-    </g>
-    <circle id="Satellite_A" data-name="Satellite A" cx="451" cy="78" r="12" fill="#ffffff" stroke="#0a84ff" stroke-width="6" stroke-miterlimit="10"/>
-    <g filter="url(#mark-filter-5)">
-      <circle id="Satellite_glow_B" data-name="Satellite glow B" cx="924" cy="662" r="27" fill="#0a84ff" opacity="0.6"/>
-    </g>
-    <circle id="Satellite_B" data-name="Satellite B" cx="923.5" cy="662.5" r="10.5" fill="#ffffff" stroke="#0a84ff" stroke-width="5" stroke-miterlimit="10"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="1024" height="1024" shape-rendering="crispEdges">
+<rect x="4" y="1" width="24" height="1" fill="#1a6ae0"/>
+<rect x="3" y="2" width="26" height="1" fill="#1a6ae0"/>
+<rect x="2" y="3" width="28" height="1" fill="#1a6ae0"/>
+<rect x="2" y="4" width="28" height="1" fill="#1a6ae0"/>
+<rect x="1" y="5" width="30" height="1" fill="#1a6ae0"/>
+<rect x="1" y="6" width="30" height="1" fill="#1a6ae0"/>
+<rect x="1" y="7" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="7" width="4" height="1" fill="#ffffff"/>
+<rect x="8" y="7" width="16" height="1" fill="#1a6ae0"/>
+<rect x="24" y="7" width="4" height="1" fill="#ffffff"/>
+<rect x="28" y="7" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="8" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="8" width="4" height="1" fill="#ffffff"/>
+<rect x="8" y="8" width="16" height="1" fill="#1a6ae0"/>
+<rect x="24" y="8" width="4" height="1" fill="#ffffff"/>
+<rect x="28" y="8" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="9" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="9" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="9" width="20" height="1" fill="#1a6ae0"/>
+<rect x="26" y="9" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="9" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="10" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="10" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="10" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="10" width="3" height="1" fill="#ffffff"/>
+<rect x="12" y="10" width="9" height="1" fill="#1a6ae0"/>
+<rect x="21" y="10" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="10" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="10" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="10" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="11" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="11" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="11" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="11" width="4" height="1" fill="#ffffff"/>
+<rect x="13" y="11" width="8" height="1" fill="#1a6ae0"/>
+<rect x="21" y="11" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="11" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="11" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="11" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="12" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="12" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="12" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="12" width="5" height="1" fill="#ffffff"/>
+<rect x="14" y="12" width="7" height="1" fill="#1a6ae0"/>
+<rect x="21" y="12" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="12" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="12" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="12" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="13" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="13" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="13" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="13" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="13" width="1" height="1" fill="#1a6ae0"/>
+<rect x="12" y="13" width="3" height="1" fill="#ffffff"/>
+<rect x="15" y="13" width="6" height="1" fill="#1a6ae0"/>
+<rect x="21" y="13" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="13" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="13" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="13" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="14" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="14" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="14" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="14" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="14" width="2" height="1" fill="#1a6ae0"/>
+<rect x="13" y="14" width="3" height="1" fill="#ffffff"/>
+<rect x="16" y="14" width="5" height="1" fill="#1a6ae0"/>
+<rect x="21" y="14" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="14" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="14" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="14" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="15" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="15" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="15" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="15" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="15" width="3" height="1" fill="#1a6ae0"/>
+<rect x="14" y="15" width="3" height="1" fill="#ffffff"/>
+<rect x="17" y="15" width="4" height="1" fill="#1a6ae0"/>
+<rect x="21" y="15" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="15" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="15" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="15" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="16" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="16" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="16" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="16" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="16" width="4" height="1" fill="#1a6ae0"/>
+<rect x="15" y="16" width="3" height="1" fill="#ffffff"/>
+<rect x="18" y="16" width="3" height="1" fill="#1a6ae0"/>
+<rect x="21" y="16" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="16" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="16" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="16" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="17" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="17" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="17" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="17" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="17" width="5" height="1" fill="#1a6ae0"/>
+<rect x="16" y="17" width="3" height="1" fill="#ffffff"/>
+<rect x="19" y="17" width="2" height="1" fill="#1a6ae0"/>
+<rect x="21" y="17" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="17" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="17" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="17" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="18" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="18" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="18" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="18" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="18" width="6" height="1" fill="#1a6ae0"/>
+<rect x="17" y="18" width="3" height="1" fill="#ffffff"/>
+<rect x="20" y="18" width="1" height="1" fill="#1a6ae0"/>
+<rect x="21" y="18" width="2" height="1" fill="#ffffff"/>
+<rect x="23" y="18" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="18" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="18" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="19" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="19" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="19" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="19" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="19" width="7" height="1" fill="#1a6ae0"/>
+<rect x="18" y="19" width="5" height="1" fill="#ffffff"/>
+<rect x="23" y="19" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="19" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="19" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="20" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="20" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="20" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="20" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="20" width="8" height="1" fill="#1a6ae0"/>
+<rect x="19" y="20" width="4" height="1" fill="#ffffff"/>
+<rect x="23" y="20" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="20" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="20" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="21" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="21" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="21" width="3" height="1" fill="#1a6ae0"/>
+<rect x="9" y="21" width="2" height="1" fill="#ffffff"/>
+<rect x="11" y="21" width="9" height="1" fill="#1a6ae0"/>
+<rect x="20" y="21" width="3" height="1" fill="#ffffff"/>
+<rect x="23" y="21" width="3" height="1" fill="#1a6ae0"/>
+<rect x="26" y="21" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="21" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="22" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="22" width="2" height="1" fill="#ffffff"/>
+<rect x="6" y="22" width="20" height="1" fill="#1a6ae0"/>
+<rect x="26" y="22" width="2" height="1" fill="#ffffff"/>
+<rect x="28" y="22" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="23" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="23" width="4" height="1" fill="#ffffff"/>
+<rect x="8" y="23" width="16" height="1" fill="#1a6ae0"/>
+<rect x="24" y="23" width="4" height="1" fill="#ffffff"/>
+<rect x="28" y="23" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="24" width="3" height="1" fill="#1a6ae0"/>
+<rect x="4" y="24" width="4" height="1" fill="#ffffff"/>
+<rect x="8" y="24" width="16" height="1" fill="#1a6ae0"/>
+<rect x="24" y="24" width="4" height="1" fill="#ffffff"/>
+<rect x="28" y="24" width="3" height="1" fill="#1a6ae0"/>
+<rect x="1" y="25" width="30" height="1" fill="#1a6ae0"/>
+<rect x="1" y="26" width="30" height="1" fill="#1a6ae0"/>
+<rect x="2" y="27" width="28" height="1" fill="#1a6ae0"/>
+<rect x="2" y="28" width="28" height="1" fill="#1a6ae0"/>
+<rect x="3" y="29" width="26" height="1" fill="#1a6ae0"/>
+<rect x="4" y="30" width="24" height="1" fill="#1a6ae0"/>
 </svg>

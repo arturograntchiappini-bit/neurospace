@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
 ### Added
 
+- New app icon: a pixel-art [N] in two colours.
+- New look: Inter for the interface, iA Writer Quattro S for the note text, JetBrains Mono for code, Lucide icons and Noto Emoji, with a centred editor column. Emoji now show in notes, file names and the tree. Every font ships with its licence in both release archives, including egui's default Ubuntu Light and Hack.
+- Top bar regrouped, with an Edit/Preview/Graph view switcher and a sync pill that says what sync is doing; it keeps working with icons only in a small window.
+- Sidebar header with icon buttons for new note and New folder, and guide lines in the file tree.
+- Links panel with collapsible sections (with counts) for backlinks, outgoing links and tags; backlinks are cards with a short excerpt. New shortcut, Ctrl+Shift+L, to show or hide it.
+- Sync window rewritten as guided steps. You can give each device a nickname (kept on this computer only, never sent to other devices), and «Turn sync off» now asks for confirmation.
+- Welcome screen as a launcher with «Open a folder», «Create vault», «Join a shared vault» and the recent vaults, and dialogs that look the same everywhere.
 - Invite codes: `ns sync invite --code` prints a short code (`NNNN-word-word`, for example `4821-tiger-lamp`) and waits up to 10 minutes; `ns sync join` now takes a code or a ticket. The code opens a SPAKE2 exchange with a temporary rendezvous endpoint, and the ticket travels encrypted. One attempt per invite: a wrong code cancels it. The `spake2` crate is pinned and has never been independently audited (README, «Invite codes and security»).
-- Sync window: «Create invite code» with the code, a countdown, the state and «Cancel», and «Show QR and full ticket» with the QR code of the ticket, the ticket text and «Copy ticket».
+- Sync window: «Invite a device» with the code, a countdown, the state and «Cancel», and «Show QR and full ticket» with the QR code of the ticket, the ticket text and «Copy ticket».
 - Welcome screen: «Join a shared vault» (invite code or ticket, folder for shared vaults, «LAN only») creates a folder named after the inviter's vault and joins it; «Recent vaults» (up to 8) and a «Retry» button after a failed open.
 - The app writes `neurospace.log` (rotated at 1 MiB) in the state base folder; it never holds a code, ticket, secret or note text.
 - One-line installers `scripts/install.ps1` (Windows) and `scripts/install.sh` (Linux): per-user, no admin rights or root, SHA-256 checked against `SHA256SUMS`; running them again upgrades. Options `-Version`/`--version`, `--prefix` (Linux).
@@ -19,12 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- One type scale for every widget, and consistent buttons, error text and accessible names.
+- The sync pill says «Sync: starting…» in a neutral colour while the engine starts, and devices are grey unless sync is on. The sync window opens fresh each time, and a nickname you could not save is kept in the field.
+- Notices show in the status strip with an icon by kind; information goes away after 6 seconds, errors stay until dismissed. «Create vault» refuses names a folder cannot have, and the welcome cards fit narrow windows.
 - A wrong code now tells the joiner that the invite is cancelled and to ask for a new code; a malformed or cut-off first message counts as a wrong attempt on the inviter's side, and a failed invite no longer shows «invite failed» twice.
 - The pasted ticket or code is cleared from the join form after a successful join; folder names drop Unicode format characters (bidi overrides, zero-width marks); the vault name sent in an invite no longer comes out empty for `--vault .`.
 - An `app.json` that cannot be read is kept and reported on the welcome screen instead of being replaced by defaults.
 - The Linux archive ships every font licence file, as the Windows zip does.
 - README redesigned with pixel art and marked experimental (level 1 of the architecture).
-- New logo and icon: a side-view brain with an orbit on the dark tile (window, taskbar, `neurospace.exe`, welcome screen, README).
 
 ## [0.1.0] - 2026-11-20
 
@@ -90,5 +101,6 @@ First release.
 - A crash while a state file is written can leave a temporary file with the group secret or a snapshot: `ns sync leave` removes such leftovers (best effort, never failing the leave) and the engine removes stale ones when it starts.
 - A sync ticket contains the group secret and is a password: whoever holds it can join the group and read and write every note. `ns sync run` never logs a ticket or the secret.
 
-[Unreleased]: https://github.com/arturograntchiappini-bit/neurospace/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/arturograntchiappini-bit/neurospace/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/arturograntchiappini-bit/neurospace/compare/v0.1.0...v1.1.0
 [0.1.0]: https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0

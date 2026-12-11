@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
+#[allow(dead_code)] // this file uses only part of the shared helpers
 mod common;
 
 use std::fs;
@@ -177,13 +178,12 @@ fn should_create_note_when_ghost_node_clicked() {
 #[test]
 fn should_stay_on_the_graph_when_a_click_fails() {
     let mut f = open_graph(&[("a.md", "[[Ghost]]")]);
-    fs::write(f.vault.join("Ghost.md"), "precious").unwrap();
+    // A folder in the note's way: creating Ghost.md fails, yet the scan still lists the ghost, so
+    // a watcher rebuild between this line and the click cannot turn it into a real note.
+    fs::create_dir(f.vault.join("Ghost.md")).unwrap();
     click_node(&mut f, "?ghost");
     assert!(f.harness.state().graph_shown());
-    assert_eq!(
-        fs::read_to_string(f.vault.join("Ghost.md")).unwrap(),
-        "precious"
-    );
+    assert!(f.vault.join("Ghost.md").is_dir());
     f.harness.get_by_label_contains("already exists");
 }
 

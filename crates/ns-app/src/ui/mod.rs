@@ -12,4 +12,5 @@ pub mod shell;
 pub mod sidebar;
 pub mod sync_window;
 pub mod theme;
+pub mod top_bar;
 pub mod welcome;

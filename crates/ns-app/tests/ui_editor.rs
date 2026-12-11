@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
+#[allow(dead_code)] // this file uses only part of the shared helpers
 mod common;
 
 use std::fs;
@@ -80,7 +81,10 @@ fn open_note_fixture_with(name: &str, extra: &[(&str, &str)]) -> Fixture {
     f.harness.get_by_label(name).click();
     f.harness.run();
     f.harness.get_by_label("Toggle sidebar").click();
-    f.harness.get_by_label("Toggle inspector").click();
+    f.harness.get_by_label("Menu").click();
+    f.harness.run();
+    f.harness.get_by_label("Links panel").click();
+    f.harness.key_press(Key::Escape);
     f.harness.run();
     f
 }
@@ -184,7 +188,7 @@ fn should_toggle_graph_flag_with_ctrl_g() {
     assert!(!f.harness.state().graph_shown());
     press_command(&mut f.harness, Key::G);
     assert!(f.harness.state().graph_shown());
-    f.harness.get_by_label("Graph").click();
+    f.harness.get_by_label("Edit").click();
     f.harness.run();
     assert!(!f.harness.state().graph_shown());
 }
@@ -299,7 +303,7 @@ fn should_close_quick_open_with_escape_without_changing_the_note() {
 #[test]
 fn should_open_quick_open_from_the_top_bar() {
     let mut f = open_fixture();
-    f.harness.get_by_label("Quick open").click();
+    f.harness.get_by_label("Search").click();
     f.harness.run();
     f.harness.get_by_label(QUICK_OPEN_FIELD);
 }
@@ -524,10 +528,22 @@ fn should_tell_the_user_and_reload_when_a_save_finds_the_file_changed() {
     assert_eq!(fs::read_to_string(f.vault.join("a.md")).unwrap(), "theirs");
 }
 
+/// Opens the vault switcher (named after the open vault's folder) and picks «Open another vault…».
 fn choose_open_another_vault(f: &mut Fixture) {
-    f.harness.get_by_label("Menu").click();
+    let root = f
+        .harness
+        .state()
+        .workspace()
+        .unwrap()
+        .vault()
+        .root()
+        .to_path_buf();
+    let name = root.file_name().unwrap().to_string_lossy().into_owned();
+    f.harness
+        .get_by_label(&format!("Switch vault: {name}"))
+        .click();
     f.harness.run();
-    f.harness.get_by_label("Open another vault").click();
+    f.harness.get_by_label("Open another vault…").click();
     f.harness.run();
 }
 
@@ -649,4 +665,79 @@ fn should_show_attachment_and_blank_wikilinks_as_text_in_the_preview() {
     assert!(!f.vault.join("report.pdf").exists());
     assert_eq!(open_path(&f.harness).as_deref(), Some("d.md"));
     assert!(!opened_url(&f.harness));
+}
+
+fn editor_rect(f: &Fixture) -> eframe::egui::Rect {
+    f.harness.get_by_label(EDITOR).rect()
+}
+
+#[test]
+fn should_centre_the_editor_in_a_720_wide_column() {
+    let f = open_note_fixture("a");
+    let rect = editor_rect(&f);
+    assert!((rect.width() - 720.0).abs() < 1.0, "{rect:?}");
+    let (left, right) = (rect.left(), 1200.0 - rect.right());
+    assert!((left - right).abs() < 1.0, "{left} vs {right}");
+}
+
+#[test]
+fn should_inset_the_column_by_exactly_the_document_padding() {
+    let mut f = open_note_fixture("a");
+    f.harness.set_size(eframe::egui::vec2(600.0, 800.0));
+    f.harness.run();
+    let rect = editor_rect(&f);
+    // 8 pt window margin and 8 pt gutter, then the single 32 pt document padding.
+    let inset = 8.0 + 8.0 + 32.0;
+    assert!((rect.left() - inset).abs() < 1.0, "{rect:?}");
+    assert!((600.0 - rect.right() - inset).abs() < 1.0, "{rect:?}");
+}
+
+#[test]
+fn should_keep_a_very_long_line_inside_the_column() {
+    let line = "word ".repeat(600);
+    let f = open_note_fixture_with("long", &[("long.md", line.as_str())]);
+    assert!(editor_rect(&f).width() <= 721.0);
+}
+
+#[test]
+fn should_show_the_note_name_above_the_text() {
+    let f = open_note_fixture("a");
+    let title = f.harness.get_by_label("a");
+    assert!(title.rect().bottom() <= editor_rect(&f).top() + 1.0);
+}
+
+#[test]
+fn should_start_rename_when_the_title_is_double_clicked() {
+    let mut f = open_note_fixture("a");
+    let at = f.harness.get_by_label("a").rect().center();
+    // One frame holds both clicks: the harness advances the clock between its own frames.
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    f.harness.input_mut().events.extend([
+        Event::PointerMoved(at),
+        press(true),
+        press(false),
+        press(true),
+        press(false),
+    ]);
+    f.harness.step();
+    f.harness.run();
+    f.harness.get_by_label("New name");
+}
+
+#[test]
+fn should_ellipsise_a_200_character_name_on_one_line() {
+    let name = format!("{}{}", "n".repeat(190), "😀".repeat(10));
+    assert_eq!(name.chars().count(), 200);
+    let file = format!("{name}.md");
+    let f = open_note_fixture_with(&name, &[(file.as_str(), "text")]);
+    let title = f.harness.get_by_label(&name).rect();
+    let editor = editor_rect(&f);
+    assert!(title.width() <= 721.0, "{title:?}");
+    assert!(title.height() < 40.0, "title wrapped: {title:?}");
+    assert!(title.bottom() <= editor.top() + 1.0, "{title:?} {editor:?}");
 }

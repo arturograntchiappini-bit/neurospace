@@ -15,6 +15,28 @@ pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 /// The most ignored files the status strip lists; the rest are counted.
 pub const MAX_IGNORED_LISTED: usize = 20;
 
+/// Which of the three views of the top bar's segmented control is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    /// The note as text.
+    Edit,
+    /// The note rendered.
+    Preview,
+    /// The link graph.
+    Graph,
+}
+
+impl ViewMode {
+    /// The view for these flags: the graph hides the note, whichever way it is shown.
+    pub fn current(preview: bool, graph: bool) -> ViewMode {
+        match (graph, preview) {
+            (true, _) => ViewMode::Graph,
+            (false, true) => ViewMode::Preview,
+            (false, false) => ViewMode::Edit,
+        }
+    }
+}
+
 /// What the user asked for in a side panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoteAction {
@@ -30,6 +52,10 @@ pub enum NoteAction {
     Delete(NotePath),
     /// Ask for the name of a new note in this folder.
     NewIn(String),
+    /// Ask for the name of a new note in the vault root.
+    NewNote,
+    /// Ask for the name of a new folder.
+    NewFolder,
     /// Tell the user this, and do nothing else.
     Inform(String),
 }
@@ -56,6 +82,8 @@ impl NoteAction {
             },
             NoteAction::Rename(path) => open_dialog(dialog, NoteDialog::rename(path)),
             NoteAction::NewIn(folder) => open_dialog(dialog, NoteDialog::new_note(Some(folder))),
+            NoteAction::NewNote => open_dialog(dialog, NoteDialog::new_note(None)),
+            NoteAction::NewFolder => open_dialog(dialog, NoteDialog::new_folder()),
             NoteAction::Inform(text) => Some(Notice::info(text)),
         }
     }
@@ -145,6 +173,34 @@ pub struct InspectorData {
     pub tags: Vec<String>,
 }
 
+/// A section of the links panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    /// Lines of other notes that link here.
+    Backlinks,
+    /// Links written in the open note.
+    Outgoing,
+    /// Tags of the open note.
+    Tags,
+}
+
+impl Section {
+    /// Number of sections.
+    pub const COUNT: usize = 3;
+    /// In display order.
+    pub const ALL: [Section; Section::COUNT] =
+        [Section::Backlinks, Section::Outgoing, Section::Tags];
+
+    /// The header text without its count.
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Backlinks => "Backlinks",
+            Section::Outgoing => "Outgoing links",
+            Section::Tags => "Tags",
+        }
+    }
+}
+
 /// `InspectorData`: the backlinks are recomputed only when the open note changes or another note
 /// may have changed (they cost a scan of every note); the open note's own links and tags are
 /// refreshed after each save of it.
@@ -153,13 +209,35 @@ pub struct InspectorCache {
     key: Option<InspectorKey>,
     data: InspectorData,
     computed: usize,
+    /// Which sections are folded, by `Section as usize`; kept for the session only.
+    pub collapsed: [bool; Section::COUNT],
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct InspectorKey {
     path: NotePath,
     cross_note: u64,
+    switches: u64,
     revision: u64,
+}
+
+impl InspectorKey {
+    fn of(workspace: &Workspace, path: NotePath) -> InspectorKey {
+        InspectorKey {
+            path,
+            cross_note: workspace.cross_note_revision(),
+            switches: workspace.note_switches(),
+            revision: workspace.index_revision(),
+        }
+    }
+
+    /// True when the backlinks of `self` still hold for `other`: only the open note's own links
+    /// may have changed.
+    fn same_backlinks(&self, other: &InspectorKey) -> bool {
+        self.path == other.path
+            && self.cross_note == other.cross_note
+            && self.switches == other.switches
+    }
 }
 
 impl InspectorCache {
@@ -170,14 +248,10 @@ impl InspectorCache {
             self.data = InspectorData::default();
             return &self.data;
         };
-        let key = InspectorKey {
-            path: open.path.clone(),
-            cross_note: workspace.cross_note_revision(),
-            revision: workspace.index_revision(),
-        };
+        let key = InspectorKey::of(workspace, open.path.clone());
         match self.key.as_ref() {
             Some(seen) if *seen == key => {}
-            Some(seen) if seen.path == key.path && seen.cross_note == key.cross_note => {
+            Some(seen) if seen.same_backlinks(&key) => {
                 let (outgoing, tags) = own_links(workspace, &key.path);
                 let backlinks = mem::take(&mut self.data.backlinks);
                 self.data = InspectorData {
@@ -204,11 +278,77 @@ impl InspectorCache {
 
 fn compute(workspace: &Workspace, path: &NotePath) -> InspectorData {
     let (outgoing, tags) = own_links(workspace, path);
+    let mut backlinks = workspace.index().backlinks(&path.key());
+    for backlink in &mut backlinks {
+        backlink.context = excerpt(&backlink.context);
+    }
     InspectorData {
-        backlinks: workspace.index().backlinks(&path.key()),
+        backlinks,
         outgoing,
         tags,
     }
+}
+
+/// Longest excerpt of a backlink card, in characters.
+const EXCERPT_CHARS: usize = 120;
+
+/// One readable line of `line`: `[[Target|Alias]]` shows `Alias` (or `Target` when the alias is
+/// empty), `[[Target]]` and `![[Target]]` show `Target`, a leading heading marker goes, whitespace
+/// is collapsed, and the text is cut at 120 characters with «…».
+pub fn excerpt(line: &str) -> String {
+    let mut text = String::new();
+    let mut rest = line;
+    while let Some((start, end)) = innermost_link(rest) {
+        let inner = &rest[start + 2..end];
+        let shown = match inner.split_once('|') {
+            Some((_, alias)) if !alias.trim().is_empty() => alias,
+            Some((target, _)) => target,
+            None => inner,
+        };
+        text.push_str(without_embed_bang(&text, &rest[..start]));
+        text.push_str(shown);
+        rest = &rest[end + 2..];
+    }
+    text.push_str(rest);
+    let mut words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(body) = heading_body(&words) {
+        words = body.to_owned();
+    }
+    if let Some((cut, _)) = words.char_indices().nth(EXCERPT_CHARS) {
+        words.truncate(cut);
+        words.push('…');
+    }
+    words
+}
+
+/// Byte range `(start of "[[", start of "]]")` of the first link, nested openers skipped.
+fn innermost_link(text: &str) -> Option<(usize, usize)> {
+    let end = text.find("]]")?;
+    let start = text[..end].rfind("[[")?;
+    Some((start, end))
+}
+
+/// `before` without the `!` of an embed: only one, and only at a word start (`Wow![[x]]` is an
+/// exclamation, not an embed). `done` is the text already written.
+fn without_embed_bang<'a>(done: &str, before: &'a str) -> &'a str {
+    let Some(kept) = before.strip_suffix('!') else {
+        return before;
+    };
+    let word_start = kept
+        .chars()
+        .next_back()
+        .or_else(|| done.chars().next_back())
+        .is_none_or(|c| c.is_whitespace() || c == '!');
+    if word_start { kept } else { before }
+}
+
+/// `text` after a markdown heading marker (`#`-`######` and a space); `#tag` has none.
+fn heading_body(text: &str) -> Option<&str> {
+    let body = text.trim_start_matches('#');
+    let marks = text.len() - body.len();
+    ((1..=6).contains(&marks))
+        .then(|| body.strip_prefix(' '))
+        .flatten()
 }
 
 fn own_links(workspace: &Workspace, path: &NotePath) -> (Vec<OutLink>, Vec<String>) {
@@ -224,6 +364,8 @@ pub enum DialogKind {
     NewNote(Option<String>),
     /// Move this note to the typed path.
     Rename(NotePath),
+    /// Create `<typed name>/Untitled.md`.
+    NewFolder,
 }
 
 /// The «New note» or «Rename note» dialog.
@@ -243,6 +385,11 @@ impl NoteDialog {
     /// A dialog that creates a note in `folder` (the vault root when `None`).
     pub fn new_note(folder: Option<String>) -> NoteDialog {
         NoteDialog::with(DialogKind::NewNote(folder), String::new())
+    }
+
+    /// A dialog that creates a folder, by creating a note in it.
+    pub fn new_folder() -> NoteDialog {
+        NoteDialog::with(DialogKind::NewFolder, String::new())
     }
 
     /// A dialog that renames `from`, prefilled with its current path.
@@ -265,6 +412,7 @@ impl NoteDialog {
         match self.kind {
             DialogKind::NewNote(_) => "New note",
             DialogKind::Rename(_) => "Rename note",
+            DialogKind::NewFolder => "New folder",
         }
     }
 
@@ -273,13 +421,14 @@ impl NoteDialog {
         match self.kind {
             DialogKind::NewNote(_) => "Note name",
             DialogKind::Rename(_) => "New name",
+            DialogKind::NewFolder => "Folder name",
         }
     }
 
     /// The text of the confirm button.
     pub fn confirm_label(&self) -> &'static str {
         match self.kind {
-            DialogKind::NewNote(_) => "Create",
+            DialogKind::NewNote(_) | DialogKind::NewFolder => "Create",
             DialogKind::Rename(_) => "Rename",
         }
     }
@@ -290,6 +439,7 @@ impl NoteDialog {
         let done = match &self.kind {
             DialogKind::NewNote(folder) => workspace.create(&self.name, folder.as_deref()),
             DialogKind::Rename(from) => workspace.rename(from, &self.name),
+            DialogKind::NewFolder => workspace.create_folder(&self.name),
         };
         self.error = done.as_ref().err().map(ToString::to_string);
         // Enter took the focus off the field: take it back so the name can be retyped at once.
@@ -334,6 +484,13 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn should_show_the_graph_over_the_note_view() {
+        assert_eq!(ViewMode::current(false, false), ViewMode::Edit);
+        assert_eq!(ViewMode::current(true, false), ViewMode::Preview);
+        assert_eq!(ViewMode::current(true, true), ViewMode::Graph);
+    }
 
     fn p(raw: &str) -> NotePath {
         NotePath::parse(raw).unwrap()
@@ -400,6 +557,55 @@ mod tests {
     }
 
     #[test]
+    fn should_render_links_in_an_excerpt_as_their_visible_text() {
+        assert_eq!(
+            excerpt("see [[Target|Alias]] and [[Plain]]"),
+            "see Alias and Plain"
+        );
+        assert_eq!(excerpt("![[pic.png]] here"), "pic.png here");
+        assert_eq!(excerpt("[[Note#Head|Shown]]"), "Shown");
+    }
+
+    #[test]
+    fn should_fall_back_to_the_target_for_an_empty_alias() {
+        assert_eq!(excerpt("see [[a|]] now"), "see a now");
+    }
+
+    #[test]
+    fn should_strip_only_one_embed_bang_and_keep_an_exclamation() {
+        assert_eq!(excerpt("Wow![[x]]"), "Wow!x");
+        assert_eq!(excerpt("!![[x]]"), "!x");
+    }
+
+    #[test]
+    fn should_drop_a_leading_heading_marker_but_not_a_tag() {
+        assert_eq!(excerpt("## Heading [[a]]"), "Heading a");
+        assert_eq!(excerpt("#tag [[a]]"), "#tag a");
+    }
+
+    #[test]
+    fn should_render_the_innermost_link_of_nested_brackets() {
+        assert_eq!(excerpt("[[a [[b]] c]]"), "[[a b c]]");
+    }
+
+    #[test]
+    fn should_collapse_whitespace_and_cut_an_excerpt_at_120_chars() {
+        assert_eq!(excerpt("  a \t b  "), "a b");
+        let cut = excerpt(&"é".repeat(130));
+        assert_eq!(cut.chars().count(), 121);
+        assert!(cut.ends_with('…'));
+        assert_eq!(excerpt(&"x".repeat(120)), "x".repeat(120));
+    }
+
+    #[test]
+    fn should_keep_backlink_excerpts_in_the_cache() {
+        let (_dir, mut ws) = workspace(&[("a.md", "x"), ("b.md", "back to [[a|home]]")]);
+        ws.select(&p("a.md")).unwrap();
+        let mut cache = InspectorCache::default();
+        assert_eq!(cache.data(&ws).backlinks[0].context, "back to home");
+    }
+
+    #[test]
     fn should_list_links_of_open_note_and_recompute_only_on_change() {
         let (_dir, mut ws) = workspace(&[
             ("a.md", "to [[b]] and [[ghost]] #tag"),
@@ -437,6 +643,19 @@ mod tests {
         assert_eq!(data.outgoing.len(), 2);
         assert_eq!(data.backlinks[0].from, p("b.md"));
         assert_eq!(cache.computations(), computed);
+    }
+
+    #[test]
+    fn should_refresh_a_backlink_excerpt_after_the_linking_note_is_edited() {
+        let (_dir, mut ws) = workspace(&[("a.md", "x"), ("b.md", "back to [[a]]")]);
+        let mut cache = InspectorCache::default();
+        ws.select(&p("a.md")).unwrap();
+        assert_eq!(cache.data(&ws).backlinks[0].context, "back to a");
+        ws.select(&p("b.md")).unwrap();
+        ws.edit("now [[a|home]] again".into(), Instant::now());
+        ws.save().unwrap();
+        ws.select(&p("a.md")).unwrap();
+        assert_eq!(cache.data(&ws).backlinks[0].context, "now home again");
     }
 
     #[test]

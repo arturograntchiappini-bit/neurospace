@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -16,9 +17,10 @@ pub type DeviceId = [u8; 32];
 const APP_DIR: &str = "neurospace";
 /// The most peers `peers.json` holds; a new peer beyond it is dropped and the oldest stay.
 pub const MAX_STORED_PEERS: usize = 256;
-const GROUP_FILES: [&str; 9] = [
+const GROUP_FILES: [&str; 10] = [
     "secret",
     "peers.json",
+    "names.json",
     "doc.snap",
     "doc.log",
     "base.json",
@@ -27,6 +29,40 @@ const GROUP_FILES: [&str; 9] = [
     "command.pending",
     "status.json",
 ];
+
+/// The longest local device nickname, in characters.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// Unicode format characters (category Cf) that can hide or reorder text: bidi overrides and
+/// isolates, zero-width marks, the byte order mark and the like. std has no category test, so the
+/// ranges are listed; the same list as the GUI's join flow (`is_format_char` in `ns-app`), which
+/// this crate cannot depend on.
+fn is_format_char(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{180e}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+}
+
+/// A device nickname made safe to store and show: control and format characters (bidi overrides,
+/// zero-width marks) removed, trimmed, at most `MAX_NAME_CHARS` characters. Empty when nothing
+/// is left.
+pub fn sanitize_name(raw: &str) -> String {
+    let clean: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect();
+    let short: String = clean.trim().chars().take(MAX_NAME_CHARS).collect();
+    short.trim_end().to_owned()
+}
+
+fn sanitize_names(raw: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    raw.into_iter()
+        .map(|(id, name)| (id, sanitize_name(&name)))
+        .filter(|(_, name)| !name.is_empty())
+        .collect()
+}
 
 /// Fills an array with operating-system randomness.
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
@@ -521,6 +557,21 @@ impl StateDir {
     /// Replaces the list of known peers.
     pub fn save_peers(&self, peers: &[PeerEntry]) -> Result<()> {
         write_json(&self.file("peers.json"), &peers)
+    }
+
+    /// Local device nicknames by peer id (64 hex characters); empty when none were saved.
+    /// Never sent to a peer. Sanitised on load, so a hand-edited file cannot show odd names.
+    ///
+    /// # Errors
+    /// `CorruptState` when the file is unreadable as JSON; nothing is overwritten then.
+    pub fn names(&self) -> Result<BTreeMap<String, String>> {
+        let names = read_json(&self.file("names.json"))?;
+        Ok(sanitize_names(names.unwrap_or_default()))
+    }
+
+    /// Replaces the local device nicknames, sanitised; an empty name removes its entry.
+    pub fn save_names(&self, names: &BTreeMap<String, String>) -> Result<()> {
+        write_json(&self.file("names.json"), &sanitize_names(names.clone()))
     }
 
     /// Whether `add_peer` can keep this id: it is known already, or the list has room.
@@ -1065,6 +1116,100 @@ mod tests {
         assert_eq!((failures.into_inner(), torn_reads), (0, 0));
     }
 
+    fn named(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn should_return_no_names_when_the_file_is_missing() {
+        let (_tmp, state) = fresh();
+        assert!(state.names().unwrap().is_empty());
+    }
+
+    #[test]
+    fn should_round_trip_names() {
+        let (_tmp, state) = fresh();
+        let saved = named(&[("ab12", "Laptop"), ("cd34", "Phone")]);
+        state.save_names(&saved).unwrap();
+        assert_eq!(state.names().unwrap(), saved);
+    }
+
+    #[test]
+    fn should_sanitise_names_on_save_and_on_load() {
+        let (_tmp, state) = fresh();
+        let long = "x".repeat(60);
+        let raw = named(&[
+            ("a", "  Laptop \u{7}\n\t "),
+            ("b", "   "),
+            ("c", long.as_str()),
+            ("d", "\u{0}\u{1b}"),
+            ("e", "é".repeat(41).as_str()),
+        ]);
+        let expected = named(&[
+            ("a", "Laptop"),
+            ("c", &"x".repeat(40)),
+            ("e", &"é".repeat(40)),
+        ]);
+        state.save_names(&raw).unwrap();
+        assert_eq!(state.names().unwrap(), expected);
+        let on_disk = serde_json::to_vec(&raw).unwrap();
+        std::fs::write(state.file("names.json"), on_disk).unwrap();
+        assert_eq!(state.names().unwrap(), expected);
+    }
+
+    #[test]
+    fn should_strip_bidi_and_format_characters_from_names() {
+        // Right-to-left override, isolates, marks, zero-width, BOM, soft hyphen, Arabic number sign.
+        let hidden = [
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{200b}',
+            '\u{200d}',
+            '\u{feff}',
+            '\u{ad}',
+            '\u{600}',
+            '\u{e0041}',
+        ];
+        for c in hidden {
+            let raw = format!("Lap{c}top");
+            assert_eq!(sanitize_name(&raw), "Laptop", "U+{:04X}", c as u32);
+        }
+        assert_eq!(sanitize_name("\u{202e}gnp.exe"), "gnp.exe");
+        assert_eq!(sanitize_name("\u{200b}\u{feff}"), "");
+        // Ordinary non-ASCII text stays.
+        assert_eq!(sanitize_name("Portátil – Łódź"), "Portátil – Łódź");
+    }
+
+    #[test]
+    fn should_report_a_corrupt_names_file_and_leave_it_alone() {
+        let (_tmp, state) = fresh();
+        std::fs::write(state.file("names.json"), "{ nope").unwrap();
+        assert!(matches!(state.names(), Err(SyncError::CorruptState { .. })));
+        assert_eq!(std::fs::read(state.file("names.json")).unwrap(), b"{ nope");
+        state.save_names(&named(&[("a", "Laptop")])).unwrap();
+        assert_eq!(state.names().unwrap(), named(&[("a", "Laptop")]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_keep_names_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, state) = fresh();
+        state.save_names(&named(&[("a", "Laptop")])).unwrap();
+        let mode = std::fs::metadata(state.file("names.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
     #[test]
     fn should_forget_group_but_keep_device_key() {
         let (_tmp, state) = fresh();
@@ -1074,6 +1219,7 @@ mod tests {
             "vault-path.txt",
             "secret",
             "peers.json",
+            "names.json",
             "doc.snap",
             "doc.log",
             "base.json",

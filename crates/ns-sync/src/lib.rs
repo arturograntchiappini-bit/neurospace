@@ -43,8 +43,9 @@ pub use replica::{
 };
 pub use session::{Role, SessionEvent, SessionParams, run_session};
 pub use state::{
-    BlockedNote, DeviceId, EngineLock, NetConfig, NetMode, PeerEntry, PeerStatus, PendingCommand,
-    Secret, StateDir, Status, base_dir_from, from_hex32, random_bytes, to_hex, vault_dir_name,
+    BlockedNote, DeviceId, EngineLock, MAX_NAME_CHARS, NetConfig, NetMode, PeerEntry, PeerStatus,
+    PendingCommand, Secret, StateDir, Status, base_dir_from, from_hex32, random_bytes,
+    sanitize_name, to_hex, vault_dir_name,
 };
 pub use store::{Base, COMPACT_LOG_BYTES, DocStore};
 pub use ticket::Ticket;

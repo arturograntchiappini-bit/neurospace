@@ -85,7 +85,7 @@ fn welcome_join_with_a_ticket_should_open_the_new_vault_and_send_join() {
     }
     assert_eq!(*joins.lock().unwrap(), [TICKET]);
     harness.run();
-    harness.get_by_label("Sync is on");
+    harness.get_by_label("Turn sync off");
 }
 
 #[test]

@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Status: experimental, work in progress" src="https://img.shields.io/badge/status-experimental%20%C2%B7%20work%20in%20progress-orange">
-  <a href="https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue"></a>
+  <a href="https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v1.1.0"><img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-blue"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
   <img alt="Rust 1.98 or newer" src="https://img.shields.io/badge/rust-1.98%2B-orange">
   <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey">
@@ -28,7 +28,7 @@
 
 Neurospace is a note-taking application in the spirit of Obsidian: a folder of Markdown files, links between notes, a graph of those links and a simple desktop UI. Your devices sync directly with each other, with no account and no server, and AI agents are first-class users through a native gateway (an MCP server and a command line).
 
-Version 0.1.0, the first release. It runs on Windows and on Linux (macOS is not supported). The command line, the MCP server and sync are tested against real vaults; no person has used the desktop app interactively yet (see [Verified, and not](#verified-and-not)).
+Version 1.1.0, the second release (level 2: short invite codes with a QR, one-line install, a refined interface). It runs on Windows and on Linux (macOS is not supported). The command line, the MCP server and sync are tested against real vaults; no person has used the desktop app interactively yet (see [Verified, and not](#verified-and-not)).
 
 ## Contents
 
@@ -119,7 +119,7 @@ irm https://github.com/arturograntchiappini-bit/neurospace/releases/latest/downl
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/arturograntchiappini-bit/neurospace/releases/latest/download/install.sh | sh
 ```
 
-The one-liners download the latest release, so they work once v1.1.0 is published as the latest release (v0.1.0 is a pre-release, which `latest` skips); until then, use the manual install below.
+The one-liners download the latest release (v1.1.0), so they work with no manual step.
 
 **What the script does**
 
@@ -143,12 +143,12 @@ Releases are built by CI: pushing a `v*` tag runs [`.github/workflows/release.ym
 
 ### Manual install
 
-1. Download the release asset for your system from the [v0.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v0.1.0):
+1. Download the release asset for your system from the [v1.1.0 release page](https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v1.1.0):
 
    | System | Asset | Contents |
    | --- | --- | --- |
-   | Windows | `neurospace-0.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, `Inter-LICENSE.txt` |
-   | Linux | `neurospace-0.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, `Inter-LICENSE.txt` |
+   | Windows | `neurospace-1.1.0-windows-x86_64.zip` | `neurospace.exe`, `ns.exe`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
+   | Linux | `neurospace-1.1.0-linux-x86_64.tar.gz` | one folder with `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE`, every `*-LICENSE.txt` font licence |
 
 2. **Windows:** unzip it, run `neurospace.exe`, and put `ns.exe` somewhere on your `PATH`. **Linux:** unpack it (`tar -xzf`) and run the install commands under [Install and build](#install-and-build).
 3. Run `neurospace` and pick a folder of Markdown notes (or run `neurospace <VAULT_DIR>`). To look around first, open a copy of [`docs/demo-vault`](docs/demo-vault) from a checkout of this repository.
@@ -174,7 +174,7 @@ or in Windows PowerShell:
 docker run --rm -v "${PWD}:/src" -w /src -v ns-release-target:/target -v ns-release-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-bullseye sh scripts/linux-release.sh
 ```
 
-It writes `dist/neurospace-0.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and `Inter-LICENSE.txt`. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
+It writes `dist/neurospace-1.1.0-linux-x86_64.tar.gz` (about 29 MB) holding `neurospace`, `ns`, `neurospace.desktop`, `neurospace.png`, `README.md`, `LICENSE` and every `*-LICENSE.txt` font licence. The script refuses to pack a binary that needs a newer glibc than 2.31. To install for your user, with no root, unpack the tarball and run these from inside the unpacked folder:
 
 ```sh
 install -Dm755 neurospace ~/.local/bin/neurospace
@@ -194,7 +194,7 @@ The `sed` line gives the menu entry the full path of the program, because a desk
 
 ### Layout
 
-A top bar (sidebar toggle, New, Quick open, Graph, Preview/Edit, vault name, Sync, the menu, inspector toggle), the file tree and search on the left, the open note in the middle on a solid surface, backlinks, outgoing links and tags on the right, and a status strip at the bottom. The note is shown in a text editor with light colouring of headings, links and code, or as rendered Markdown where `[[wikilinks]]` are clickable; a link to a note that does not exist yet creates it, a link to an attachment (`![[image.png]]`, `[[report.pdf]]`) never creates a note and is shown as plain text. Only web links (`http`, `https`) open outside the app; in the rendered note every other link (a file, a network share, an unknown scheme, a footnote, table or list link included) is not opened and the status strip says so. The line width of a note is capped at 760 points.
+A top bar (sidebar toggle, vault switcher, a centred Edit/Preview/Graph switch, New note, Search, the sync pill and the «…» menu), the file tree and search on the left, the open note in the middle on a solid surface, backlinks, outgoing links and tags in the links panel on the right, and a status strip at the bottom. The vault switcher lists the recent vaults and has «Open another vault…» and «Create vault…»; the «…» menu shows or hides the links panel (Ctrl+Shift+L) and holds the look settings. Below 900 points the top bar buttons show icons only. The note is shown in a text editor with light colouring of headings, links and code, or as rendered Markdown where `[[wikilinks]]` are clickable; a link to a note that does not exist yet creates it, a link to an attachment (`![[image.png]]`, `[[report.pdf]]`) never creates a note and is shown as plain text. Only web links (`http`, `https`) open outside the app; in the rendered note every other link (a file, a network share, an unknown scheme, a footnote, table or list link included) is not opened and the status strip says so. The line width of a note is capped at 720 points. Notices appear in the status strip with an icon for their kind: an information notice goes away after 6 seconds, an error stays until you dismiss it.
 
 ### Shortcuts
 
@@ -204,6 +204,7 @@ A top bar (sidebar toggle, New, Quick open, Graph, Preview/Edit, vault name, Syn
 | Ctrl+O | Quick open (Up and Down choose, Enter opens, Escape closes) |
 | Ctrl+E | Switch between editor and preview |
 | Ctrl+G | Graph |
+| Ctrl+Shift+L | Show or hide the links panel |
 | Ctrl+F | Search |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Text size |
 | Home | «Fit graph», while the graph has the focus |
@@ -228,21 +229,27 @@ There is no save button: the note is saved 500 ms after the last keystroke, when
 
 ### Sync window
 
-«Sync» in the top bar, or the sync summary at the right of the status strip («Sync off», «Sync: 2 of 3 peers online», …), opens the window; Escape closes it. It shows whether sync is on, this device's id, «Create invite code» (a short code such as `4821-tiger-lamp`, large, with «Copy code», a countdown («Expires in …», 10 minutes), the state (waiting, joined, cancelled, expired, or «The invite failed: …») and «Cancel»; «Show QR and full ticket» opens the QR code of the full ticket, the ticket text and «Copy ticket»: the ticket is a password for your notes, share it privately), «Join» with a pasted code or ticket, «Turn sync off», the network mode (Internet or LAN only; changing it restarts the engine), the devices with the words «online» or «offline», notes the engine cannot sync marked «blocked» with the reason, and the relay reached. Starting the engine, creating an invite, joining and leaving run in the background: the window shows what is in progress and never freezes.
+The sync pill in the top bar opens the window; Escape closes it. The pill says «Synced», «Syncing…», «Sync: starting…», «Offline» (devices paired, none online), «No devices», «Sync off», «Sync error» or «Sync: other app» (another process runs the engine). The window shows, from the top: the pill and what is going on; the «Invite a device» and «Join» buttons; below them the invite area, which has a short code such as `4821-tiger-lamp`, large, with «Copy code», a countdown («Expires in …», 10 minutes), the state (waiting, joined, cancelled, expired, or «The invite failed: …») and «Cancel» («Show QR and full ticket» opens the QR code of the full ticket, the ticket text and «Copy ticket»: the ticket is a password for your notes, share it privately), and «Join» takes a pasted code or ticket; then «Devices», each with a nickname you can change in place («Rename»; nicknames stay on this computer and are never sent) and the words «online» or «offline», and notes the engine cannot sync marked «blocked» with the reason; then «Details», closed at first, with the device ids, the relay reached and the network mode (Internet or LAN only; changing it restarts the engine); and last «Turn sync off», which asks for confirmation. The window starts fresh each time it is opened. Starting the engine, creating an invite, joining and leaving run in the background: the window shows what is in progress and never freezes.
 
 The app starts the sync engine for a vault only when that vault already has a sync group, or when you create an invite or join from this window. **A vault that never used sync never contacts the network.** If another process runs the engine for the vault (for example `ns sync run`), the window says so and shows its status read-only; the app does not start a second engine. Switching vaults and quitting stop the engine first (waiting up to 10 seconds).
 
 ### Joining from the welcome screen
 
-On the welcome screen, «Join a shared vault» takes the «Invite code or ticket», a «Folder for shared vaults» (default `Neurospace` in your home folder; «Choose folder» opens a picker) and a «LAN only» switch (off by default). The app creates a folder named after the inviter's vault inside it (`name (2)`, `name (3)` if it exists; a ticket carries no name, so the folder is `Shared vault`), opens it as a vault and joins. If the join fails, the error is shown, nothing half-made is left (a folder the join created is removed only if still empty) and the welcome screen stays usable. The next start reopens the joined vault.
+The welcome screen shows three cards, «Open folder», «Create vault» and «Join a shared vault», then «Recent». «Create vault» takes a parent folder and a name, and refuses a name that has characters a folder name cannot hold. «Join a shared vault» takes the «Invite code or ticket», a «Folder for shared vaults» (default `Neurospace` in your home folder; «Choose folder» opens a picker) and a «LAN only» switch (off by default). The app creates a folder named after the inviter's vault inside it (`name (2)`, `name (3)` if it exists; a ticket carries no name, so the folder is `Shared vault`), opens it as a vault and joins. If the join fails, the error is shown, nothing half-made is left (a folder the join created is removed only if still empty) and the welcome screen stays usable. The next start reopens the joined vault.
 
-The welcome screen also lists «Recent vaults» (up to 8, most recent first; one that is gone is dimmed and can be removed). When opening a vault fails, the error stays on the screen with a «Retry» button, and an `app.json` that cannot be read is kept and reported instead of being replaced by defaults.
+«Recent» lists up to 8 vaults, most recent first, with the full path; each can be removed («Remove <name> from recent»), and one that is gone shows «Not found». When opening a vault fails, the error stays on the screen with a «Retry» button, and an `app.json` that cannot be read is kept and reported instead of being replaced by defaults.
 
 The app writes a log, `neurospace.log` (rotated at 1 MiB to `neurospace.log.1`), in the state base folder, chosen by the rule under [State directory](#state-directory) (`NS_STATE_DIR` first, then `%LOCALAPPDATA%\neurospace` on Windows or `$XDG_DATA_HOME/neurospace`, else `~/.local/share/neurospace`, on Linux). It never holds a ticket, an invite code, the group secret or note text.
 
 ### Look
 
-The tool areas are glass over a neutral backdrop (the Windows Mica material where the system accepts it, a simulated glass elsewhere); «Reduce transparency» in the menu makes everything opaque, and the menu also sets the theme (System, Light, Dark) and the text size (75 % to 200 %). The font is Inter, used under the SIL Open Font License 1.1 ([`crates/ns-app/assets/Inter-LICENSE.txt`](crates/ns-app/assets/Inter-LICENSE.txt)).
+The tool areas are glass over a neutral backdrop (the Windows Mica material where the system accepts it, a simulated glass elsewhere); «Reduce transparency» in the menu makes everything opaque, and the menu also sets the theme (System, Light, Dark) and the text size (75 % to 200 %). The note sits on a solid surface.
+
+Fonts: Inter for the interface, iA Writer Quattro S for the note text, JetBrains Mono for code, Lucide for icons and Noto Emoji for emoji. Ctrl+Shift+L shows or hides the links panel.
+
+### Fonts and licences
+
+Every bundled font is used under its own licence (OFL 1.1, ISC, MIT, Ubuntu Font Licence 1.0). The list, with sources and checksums, is in [`crates/ns-app/assets/FONTS.md`](crates/ns-app/assets/FONTS.md); each licence text sits next to the fonts and ships in both release archives.
 
 ### Requirements
 
@@ -554,7 +561,7 @@ The standards the code follows:
 
 ## Licence
 
-Neurospace is released under the [MIT licence](LICENSE). The Inter font embedded in the app is used under the SIL Open Font License 1.1; its text is in [`crates/ns-app/assets/Inter-LICENSE.txt`](crates/ns-app/assets/Inter-LICENSE.txt) and ships in both release archives; the MIT `LICENSE` ships in both release archives as well.
+Neurospace is released under the [MIT licence](LICENSE). The fonts embedded in the app keep their own licences (see [Fonts and licences](#fonts-and-licences)); the texts are in [`crates/ns-app/assets`](crates/ns-app/assets) and ship in both release archives; the MIT `LICENSE` ships in both release archives as well.
 
 <p align="center">
   <img src="docs/images/pixel/divider.svg" alt="" width="640">

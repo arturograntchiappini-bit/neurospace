@@ -198,6 +198,9 @@ impl SyncHost {
         if !self.window_open {
             return;
         }
+        if let Some(worker) = &self.worker {
+            self.panel.load_names_once(worker);
+        }
         let SyncWindowOutcome { request, close } =
             sync_window::show(ctx, p, &mut self.panel, reduce_motion);
         match (request, &self.worker) {
@@ -205,6 +208,9 @@ impl SyncHost {
             (Some(request), Some(worker)) => self.panel.request(worker, request),
             (Some(_), None) => self.panel.error = Some("sync is not available".to_owned()),
             (None, _) => {}
+        }
+        if close {
+            self.panel.window_closed();
         }
         self.window_open &= !close;
     }
