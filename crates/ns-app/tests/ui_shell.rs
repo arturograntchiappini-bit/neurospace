@@ -15,7 +15,7 @@ use ns_app::state::settings::Settings;
 use ns_app::ui::theme::{self, Material};
 use tempfile::TempDir;
 
-use common::{harness, harness_from, run_until};
+use common::{harness, harness_from, run_until, settle};
 
 fn make_vault(parent: &Path) -> PathBuf {
     let vault = parent.join("my-vault");
@@ -511,9 +511,11 @@ fn should_turn_new_note_and_search_into_icons_with_tooltips_below_900_points() {
         narrow.0 < wide.0 && narrow.1 < wide.1,
         "{wide:?} {narrow:?}"
     );
+    settle(&mut harness, "New note");
     harness.get_by_label("New note").hover();
     harness.run();
     harness.get_by_label("New note (Ctrl+N)");
+    settle(&mut harness, "Search");
     harness.get_by_label("Search").hover();
     harness.run();
     harness.get_by_label("Search (Ctrl+O)");

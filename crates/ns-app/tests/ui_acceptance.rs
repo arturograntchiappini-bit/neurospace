@@ -21,7 +21,7 @@ use ns_app::state::sync_panel::{EngineStatus, StartOutcome, SyncControl};
 use ns_sync::NetMode;
 use tempfile::TempDir;
 
-use common::{harness, harness_for, run_until};
+use common::{harness, harness_for, run_until, settle};
 
 const EDITOR: &str = "Write your note";
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -289,6 +289,7 @@ fn fixture_with_fake_sync(stopped: &Arc<AtomicBool>) -> Fixture {
 #[test]
 fn should_open_sync_window() {
     let mut f = fixture_with_fake_sync(&Arc::new(AtomicBool::new(false)));
+    settle(&mut f.harness, "Sync off");
     f.harness.get_by_label("Sync off").click();
     f.harness.run();
     f.harness.get_by_label("Invite a device");

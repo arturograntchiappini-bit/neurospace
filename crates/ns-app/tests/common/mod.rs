@@ -84,3 +84,20 @@ pub fn assert_top_bar_fits(harness: &Harness<NeurospaceApp>) {
         assert!(apart, "{} overlaps {}: {rects:?}", a.0, b.0);
     }
 }
+
+/// Steps until the node labelled `label` has the same rect in two frames in a row.
+///
+/// The top bar's right-aligned cluster is laid out one frame late after a label changes, so a
+/// pointer action aimed at the rect read right then can miss; frames, not time, settle it.
+pub fn settle(harness: &mut Harness<NeurospaceApp>, label: &str) {
+    let mut last = harness.get_by_label(label).rect();
+    for _ in 0..50 {
+        harness.step();
+        let now = harness.get_by_label(label).rect();
+        if now == last {
+            return;
+        }
+        last = now;
+    }
+    panic!("{label:?} never settled: {last:?}");
+}

@@ -19,7 +19,7 @@ use ns_app::state::sync_panel::{EngineStatus, StartOutcome, SyncControl};
 use ns_sync::{BlockedNote, InviteState, NetMode, PeerStatus, Status};
 use tempfile::TempDir;
 
-use common::{harness_for, run_until};
+use common::{harness_for, run_until, settle};
 
 const TICKET: &str = "ns1/FAKE-TICKET";
 const CODE: &str = "4821-tiger-lamp";
@@ -620,6 +620,7 @@ fn should_show_a_synced_pill_with_peers_online_in_its_tooltip_when_sync_runs() {
     control.status = Some(status());
     let (mut harness, _dir) = open_with(control);
     wait_for_label(&mut harness, "Sync: Synced");
+    settle(&mut harness, "Sync: Synced");
     harness.get_by_label("Sync: Synced").hover();
     harness.run();
     harness.get_by_label("Synced: 1 of 2 peers online");
