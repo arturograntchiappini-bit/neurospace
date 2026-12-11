@@ -217,7 +217,10 @@ fn open_window(harness: &mut Harness<'static, NeurospaceApp>) {
     ]
     .into_iter()
     .find_map(|label| harness.query_by_role_and_label(Role::Button, label));
-    pill.unwrap().click();
+    // Not a pointer click: right after the label changes, the top bar's right-aligned cluster is
+    // laid out one frame late, so the node's rect is where the pill was, and a click at its centre
+    // can miss the pill (seen on Windows, where the frame after the status arrives is slower).
+    pill.unwrap().click_accesskit();
     harness.run();
 }
 
