@@ -273,11 +273,18 @@ fn notice_row(ui: &mut Ui, p: &Palette, notice: &Notice, notices: &mut NoticeBoa
             format!("Error: {}", notice.text),
         ),
     };
+    // Right to left: the text goes in a box that leaves room for the icon, added after it.
     let icon = theme::icon(ui, glyph, TypeScale::ICON).color(color.to_color32());
+    let room = ui.available_width() - TypeScale::ICON - 2.0 * ui.spacing().item_spacing.x;
+    ui.scope(|ui| {
+        ui.set_max_width(room.max(0.0));
+        let text = RichText::new(&text)
+            .size(TypeScale::BODY)
+            .color(p.text_secondary.to_color32());
+        ui.add(Label::new(text).truncate())
+            .on_hover_text(&notice.text);
+    });
     ui.label(icon);
-    let text = RichText::new(&text).color(p.text_secondary.to_color32());
-    ui.add(Label::new(text).truncate())
-        .on_hover_text(&notice.text);
 }
 
 /// A bottom strip that shows only the notice, for screens without a status strip.

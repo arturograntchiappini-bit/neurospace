@@ -76,6 +76,20 @@ fn cards(
     recent: &[PathBuf],
 ) -> Option<WelcomeAction> {
     let (width, block) = card_widths(ui.available_width());
+    // A block-wide child of the centred column, so the row and Recent are centred together.
+    let layout = Layout::top_down(Align::Min);
+    ui.allocate_ui_with_layout(vec2(block, 0.0), layout, |ui| {
+        block_of_cards(ui, p, form, (width, block, recent))
+    })
+    .inner
+}
+
+fn block_of_cards(
+    ui: &mut Ui,
+    p: &Palette,
+    form: &mut WelcomeForm,
+    (width, block, recent): (f32, f32, &[PathBuf]),
+) -> Option<WelcomeAction> {
     let wide = block > width;
     let (open, create, join) = if wide {
         ui.horizontal_top(|ui| {
@@ -268,7 +282,11 @@ fn recent_row(
         ui.allocate_ui(vec2(room.max(0.0), 0.0), |ui| {
             let missing = form.is_missing(path);
             action = ui
-                .vertical(|ui| recent_text(ui, p, path, (&name, missing)))
+                .vertical(|ui| {
+                    // Fill the room, so the remove button sits at the card's right edge.
+                    ui.set_min_width(room.max(0.0));
+                    recent_text(ui, p, path, (&name, missing))
+                })
                 .inner;
         });
         if remove_button(ui, &name).clicked() {

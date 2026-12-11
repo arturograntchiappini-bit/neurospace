@@ -628,7 +628,7 @@ fn should_tell_vaults_with_the_same_folder_name_apart_by_their_parent() {
 }
 
 /// Whether a 2 pt rectangle outline was painted around `rect` in the last frame.
-fn focus_ring_around(harness: &Harness<'static, NeurospaceApp>, rect: egui::Rect) -> bool {
+fn focus_ring_around<S>(harness: &Harness<'_, S>, rect: egui::Rect) -> bool {
     harness
         .output()
         .shapes
@@ -775,8 +775,8 @@ fn welcome_should_remove_a_recent_vault_without_touching_the_disk() {
 /// settings because the app applies its saved zoom on the first frame.
 fn welcome_at(zoom: f32, size: egui::Vec2) -> (Harness<'static, NeurospaceApp>, TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let scratch = tempfile::tempdir().unwrap();
-    let recent = vec![scratch.path().join("gone-vault")];
+    // Never created: the recent vault is "not found", and no temporary folder is left behind.
+    let recent = vec![dir.path().join("gone-vault")];
     let settings = Settings {
         zoom,
         recent_vaults: recent,
@@ -793,7 +793,6 @@ fn welcome_at(zoom: f32, size: egui::Vec2) -> (Harness<'static, NeurospaceApp>, 
     harness.set_size(size);
     harness.run();
     assert!((harness.ctx.zoom_factor() - zoom).abs() < 1e-4);
-    std::mem::forget(scratch);
     (harness, dir)
 }
 
@@ -873,6 +872,50 @@ fn a_long_notice_should_keep_its_dismiss_button_inside_a_small_window() {
         dismiss.right() <= width + 0.5 && dismiss.left() >= 0.0,
         "{dismiss:?}"
     );
+    let icon = harness
+        .get_by_label(&theme::glyphs::CIRCLE_ALERT.to_string())
+        .rect();
+    let text = harness.get_by_label_contains("Error: xxx").rect();
+    assert!(
+        icon.left() >= 0.0 && icon.right() <= text.left() + 1.0,
+        "{icon:?} {text:?}"
+    );
+    assert!(text.right() <= dismiss.left() + 1.0, "{text:?} {dismiss:?}");
+}
+
+#[test]
+fn welcome_should_centre_the_card_block_and_make_recent_as_wide_as_the_row() {
+    let (harness, _dir) = welcome_at(1.0, vec2(1500.0, 900.0));
+    let first = harness.get_by_label("Open folder").rect();
+    let heading = harness.get_by_label("Recent").rect();
+    let remove = harness.get_by_label(REMOVE_GONE).rect();
+    // Card padding (24) and outline (1) sit between a card's edge and its content.
+    let left = first.left() - 25.0;
+    let right = 1500.0 - (remove.right() + 25.0);
+    assert!((left - right).abs() < 12.0, "left {left}, right {right}");
+    let block = 1200.0 - 2.0 * 16.0;
+    let inner = remove.right() - heading.left();
+    assert!((inner - (block - 50.0)).abs() < 6.0, "{inner}");
+}
+
+/// A destructive dialog button, focused, still shows the 2 pt focus ring.
+#[test]
+fn a_focused_destructive_dialog_button_should_keep_its_focus_ring() {
+    use ns_app::ui::dialogs::{ButtonKind, dialog_button};
+    let p = theme::palette(Theme::Light, Material::Mica);
+    let mut harness = Harness::builder()
+        .with_size([300.0, 120.0])
+        .with_context_setup(ns_app::app::prepare_context)
+        .build_ui(move |ui| {
+            theme::apply(ui.ctx(), Theme::Light, &p);
+            dialog_button(ui, &p, ButtonKind::Destructive, "Delete");
+        });
+    harness.run();
+    let button = harness.get_by_label("Delete");
+    button.focus();
+    harness.run();
+    let rect = harness.get_by_label("Delete").rect();
+    assert!(focus_ring_around(&harness, rect), "no focus ring");
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::state::jobs::{Job, Poll};
-use crate::state::join_flow::{JoinForm, sanitize_vault_name};
+use crate::state::join_flow::{JoinForm, usable_vault_name};
 
 /// The «Create vault» card: where the new folder goes and what it is called.
 #[derive(Default)]
@@ -79,19 +79,25 @@ pub fn create_vault(parent: &Path, name: &str) -> Result<PathBuf, String> {
     if !parent.is_dir() {
         return Err("Choose an existing parent folder.".to_owned());
     }
-    let clean = sanitize_vault_name(name);
-    if clean == sanitize_vault_name("") && name.trim() != clean {
-        return Err(format!(
-            "“{}” cannot be used as a folder name.",
-            name.trim()
-        ));
-    }
+    let clean = vault_folder_name(name)?;
     let target = parent.join(clean);
     match fs::create_dir(&target) {
         Ok(()) => Ok(target),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => reuse_empty(&target),
         Err(error) => Err(format!("Could not create {}: {error}", target.display())),
     }
+}
+
+/// The folder name for what the user typed, or why it is refused.
+fn vault_folder_name(typed: &str) -> Result<String, String> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return Err("Type a name for the vault.".to_owned());
+    }
+    if typed.contains(['/', '\\']) {
+        return Err("A vault name cannot contain / or \\. Pick a folder above instead.".to_owned());
+    }
+    usable_vault_name(typed).ok_or_else(|| format!("“{typed}” cannot be used as a folder name."))
 }
 
 /// Accepts `target` only when it is a real, empty folder (not a link, not a file).
@@ -237,13 +243,33 @@ mod tests {
     #[test]
     fn should_refuse_names_the_sanitiser_would_replace() {
         let parent = tempfile::tempdir().unwrap();
-        for raw in ["CON", "...", "  ", "<>?", "con.txt"] {
+        for raw in ["CON", "...", "<>?", "con.txt"] {
             let error = create_vault(parent.path(), raw).unwrap_err();
             assert!(error.contains("cannot be used"), "{raw}: {error}");
         }
         assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
-        let made = create_vault(parent.path(), "a/b").unwrap();
-        assert_eq!(made, parent.path().join("ab"));
+    }
+
+    #[test]
+    fn should_refuse_separators_and_ask_for_a_name_when_blank() {
+        let parent = tempfile::tempdir().unwrap();
+        for raw in ["a/b", "../x", "..\\x", "a\\b"] {
+            let error = create_vault(parent.path(), raw).unwrap_err();
+            assert!(error.contains("cannot contain"), "{raw}: {error}");
+        }
+        let blank = create_vault(parent.path(), "  ").unwrap_err();
+        assert_eq!(blank, "Type a name for the vault.");
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn should_accept_names_that_merely_look_like_the_fallback() {
+        let parent = tempfile::tempdir().unwrap();
+        let made = create_vault(parent.path(), "Shared vault.").unwrap();
+        assert_eq!(made, parent.path().join("Shared vault"));
+        let other = tempfile::tempdir().unwrap();
+        let made = create_vault(other.path(), "Shared: vault").unwrap();
+        assert_eq!(made, other.path().join("Shared vault"));
     }
 
     #[test]
