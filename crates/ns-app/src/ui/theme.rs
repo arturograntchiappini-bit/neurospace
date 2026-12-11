@@ -298,19 +298,19 @@ pub fn apply(ctx: &Context, theme: Theme, palette: &Palette) {
 }
 
 fn set_text_styles(style: &mut Style) {
-    let proportional = |size| FontId::new(size, FontFamily::Proportional);
-    style
-        .text_styles
-        .insert(TextStyle::Body, proportional(15.5));
-    style
-        .text_styles
-        .insert(TextStyle::Button, proportional(15.0));
-    style
-        .text_styles
-        .insert(TextStyle::Small, proportional(13.0));
-    style
-        .text_styles
-        .insert(TextStyle::Heading, FontId::new(22.0, bold_family()));
+    let ui_font = |size| FontId::new(size, FontFamily::Proportional);
+    let styles = &mut style.text_styles;
+    styles.insert(TextStyle::Body, ui_font(TypeScale::BODY));
+    styles.insert(TextStyle::Button, ui_font(TypeScale::BODY));
+    styles.insert(TextStyle::Small, ui_font(TypeScale::SMALL));
+    styles.insert(
+        TextStyle::Heading,
+        FontId::new(TypeScale::TITLE, bold_family()),
+    );
+    styles.insert(
+        TextStyle::Monospace,
+        FontId::new(TypeScale::BODY, FontFamily::Monospace),
+    );
 }
 
 fn set_visuals(style: &mut Style, p: &Palette) {
@@ -657,6 +657,18 @@ mod tests {
     const BLACK: Rgba = rgba(0, 0, 0, 255);
     const THEMES: [Theme; 2] = [Theme::Light, Theme::Dark];
     const MATERIALS: [Material; 3] = [Material::Mica, Material::Simulated, Material::Opaque];
+
+    #[test]
+    fn should_size_every_ui_text_style_from_the_type_scale() {
+        let mut style = Style::default();
+        set_text_styles(&mut style);
+        let size = |t: TextStyle| style.text_styles[&t].size;
+        assert_eq!(size(TextStyle::Body), TypeScale::BODY);
+        assert_eq!(size(TextStyle::Button), TypeScale::BODY);
+        assert_eq!(size(TextStyle::Small), TypeScale::SMALL);
+        assert_eq!(size(TextStyle::Heading), TypeScale::TITLE);
+        assert_eq!(size(TextStyle::Monospace), TypeScale::BODY);
+    }
 
     #[test]
     fn should_draw_the_preview_in_writer_body_and_mono_code() {

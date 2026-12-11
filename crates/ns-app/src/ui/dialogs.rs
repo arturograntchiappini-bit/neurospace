@@ -61,8 +61,7 @@ fn outline(look: &Look, focused: bool) -> Option<Color32> {
 /// A dialog button of `kind`; every dialog in the app draws its buttons with this.
 pub fn dialog_button(ui: &mut Ui, p: &Palette, kind: ButtonKind, label: &str) -> Response {
     let look = look(p, kind);
-    let size = TypeScale::BODY;
-    let mut text = RichText::new(label).size(size);
+    let mut text = RichText::new(label);
     if let Some(color) = look.text {
         text = text.color(color);
     }

@@ -35,8 +35,7 @@ pub fn search_field_id() -> Id {
 ///
 /// Its accessible label is the concatenated text, so words, not colour, carry the meaning.
 pub fn row_button(ui: &mut Ui, parts: &[(&str, Rgba)]) -> Response {
-    let mut font = TextStyle::Button.resolve(ui.style());
-    font.size = TypeScale::BODY;
+    let font = TextStyle::Button.resolve(ui.style());
     let mut job = LayoutJob::default();
     for (text, color) in parts {
         let format = TextFormat::simple(font.clone(), color.to_color32());
