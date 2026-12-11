@@ -33,10 +33,26 @@ const GROUP_FILES: [&str; 10] = [
 /// The longest local device nickname, in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
-/// A device nickname made safe to store and show: control characters removed, trimmed, at most
-/// `MAX_NAME_CHARS` characters. Empty when nothing is left.
+/// Unicode format characters (category Cf) that can hide or reorder text: bidi overrides and
+/// isolates, zero-width marks, the byte order mark and the like. std has no category test, so the
+/// ranges are listed; the same list as the GUI's join flow (`is_format_char` in `ns-app`), which
+/// this crate cannot depend on.
+fn is_format_char(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{180e}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+}
+
+/// A device nickname made safe to store and show: control and format characters (bidi overrides,
+/// zero-width marks) removed, trimmed, at most `MAX_NAME_CHARS` characters. Empty when nothing
+/// is left.
 pub fn sanitize_name(raw: &str) -> String {
-    let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let clean: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect();
     let short: String = clean.trim().chars().take(MAX_NAME_CHARS).collect();
     short.trim_end().to_owned()
 }
@@ -1142,6 +1158,33 @@ mod tests {
         let on_disk = serde_json::to_vec(&raw).unwrap();
         std::fs::write(state.file("names.json"), on_disk).unwrap();
         assert_eq!(state.names().unwrap(), expected);
+    }
+
+    #[test]
+    fn should_strip_bidi_and_format_characters_from_names() {
+        // Right-to-left override, isolates, marks, zero-width, BOM, soft hyphen, Arabic number sign.
+        let hidden = [
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{200b}',
+            '\u{200d}',
+            '\u{feff}',
+            '\u{ad}',
+            '\u{600}',
+            '\u{e0041}',
+        ];
+        for c in hidden {
+            let raw = format!("Lap{c}top");
+            assert_eq!(sanitize_name(&raw), "Laptop", "U+{:04X}", c as u32);
+        }
+        assert_eq!(sanitize_name("\u{202e}gnp.exe"), "gnp.exe");
+        assert_eq!(sanitize_name("\u{200b}\u{feff}"), "");
+        // Ordinary non-ASCII text stays.
+        assert_eq!(sanitize_name("Portátil – Łódź"), "Portátil – Łódź");
     }
 
     #[test]
