@@ -101,10 +101,11 @@ pub fn vault_switcher(
     let response = match density {
         Density::Tiny => {
             let icon = theme::icon(ui, glyphs::FOLDER_OPEN, TypeScale::ICON);
-            side_button(ui, icon).accessible_name(name)
+            side_button(ui, icon)
         }
         _ => name_button(ui, name, density),
     };
+    let response = response.accessible_name(format!("Switch vault: {name}"));
     let response = response.on_hover_text("Switch vault");
     Popup::menu(&response)
         .show(|ui| vault_menu(ui, p, root, recent))
@@ -127,7 +128,6 @@ fn name_button(ui: &mut Ui, name: &str, density: Density) -> Response {
         ui.add(button.min_size(vec2(0.0, theme::BAR_BUTTON)))
     })
     .inner
-    .accessible_name(name)
 }
 
 fn vault_menu(ui: &mut Ui, p: &Palette, root: &Path, recent: &[PathBuf]) -> Option<VaultChoice> {

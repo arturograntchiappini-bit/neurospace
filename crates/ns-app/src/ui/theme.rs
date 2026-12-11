@@ -159,7 +159,9 @@ pub struct Palette {
     pub text_primary: Rgba,
     /// Secondary text.
     pub text_secondary: Rgba,
-    /// Quiet text: Markdown syntax characters and metadata (at least 4.5 : 1 on the document).
+    /// Quiet text for the document surface only: Markdown syntax characters in the editor, the
+    /// status bar and backlink excerpts on the document-coloured panel (at least 4.5 : 1 on the
+    /// document). On any glass area use `text_secondary`: tertiary is not asserted on Mica.
     pub text_tertiary: Rgba,
     /// Links and selected items.
     pub accent: Rgba,
@@ -251,7 +253,7 @@ fn dark(glass_alpha: u8) -> Palette {
         glass: rgba(0x2C, 0x2C, 0x30, glass_alpha),
         document: rgba(0x23, 0x23, 0x25, 255),
         text_primary: rgba(0xF5, 0xF5, 0xF7, 255),
-        text_secondary: rgba(0xC8, 0xC8, 0xD2, 255),
+        text_secondary: rgba(0xD8, 0xD8, 0xE2, 255),
         text_tertiary: rgba(0x9A, 0x9A, 0xA4, 255),
         accent: rgba(0xB8, 0xD3, 0xFF, 255),
         accent_fill: rgba(0x1A, 0x6A, 0xE0, 255),
@@ -1012,9 +1014,10 @@ mod tests {
                 }
                 let what = format!("{theme:?} {material:?}: tertiary on document");
                 assert_contrast(&what, p.text_tertiary, p.document, 4.5);
-                // Tertiary text is drawn on the document (syntax characters) and on the quiet
-                // glass of the side panels; the Mica worst case (dark theme over a white
-                // wallpaper) would force it to equal the secondary colour, so Mica is exempt.
+                // Tertiary text belongs to the document surface only. The other materials also
+                // clear 4.5 : 1 on their glass, but that is a margin, not a licence: over the
+                // Mica worst case (dark theme over a white wallpaper) it would have to equal the
+                // secondary colour, so Mica is exempt and glass areas use `text_secondary`.
                 for &(surface, below) in glass.iter().filter(|_| material != Material::Mica) {
                     let what = format!("{theme:?} {material:?}: tertiary on {surface}");
                     assert_contrast(&what, p.text_tertiary, below, 4.5);
@@ -1037,6 +1040,21 @@ mod tests {
                     let hovered = composite(p.hover, below);
                     let what = format!("{theme:?} {material:?}: card text on hovered {surface}");
                     assert_contrast(&what, p.text_primary, hovered, 4.5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn should_read_secondary_text_on_every_hover_fill() {
+        for theme in THEMES {
+            for material in MATERIALS {
+                let p = palette(theme, material);
+                let mut surfaces = glass_surfaces(&p, material);
+                surfaces.push(("document", p.document));
+                for (surface, below) in surfaces {
+                    let what = format!("{theme:?} {material:?}: secondary on hovered {surface}");
+                    assert_contrast(&what, p.text_secondary, composite(p.hover, below), 4.5);
                 }
             }
         }

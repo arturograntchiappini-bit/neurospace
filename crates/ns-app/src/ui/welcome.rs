@@ -11,6 +11,7 @@ use eframe::egui::{
 
 use crate::state::join_flow::JoinForm;
 use crate::state::welcome::{CreateForm, WelcomeForm};
+use crate::ui::dialogs::{ButtonKind, dialog_button, error_line};
 use crate::ui::logo::Logo;
 use crate::ui::theme::{self, Palette, TypeScale, glyphs};
 use crate::ui::top_bar::named;
@@ -188,7 +189,7 @@ fn open_card(ui: &mut Ui, p: &Palette, form: &mut WelcomeForm) -> Option<Welcome
     let field = ui.add(field).accessible_name("Vault folder path");
     let typed = !form.path.trim().is_empty();
     let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-    let open = ui.add_enabled(typed, Button::new("Open")).clicked();
+    let open = primary(ui, p, typed, "Open");
     if typed && (open || enter) {
         chosen = Some(WelcomeAction::Open(PathBuf::from(form.path.trim())));
     }
@@ -216,14 +217,22 @@ fn create_card(ui: &mut Ui, p: &Palette, form: &mut CreateForm) -> Option<PathBu
     let name = ui.add(name).accessible_name("Vault name");
     let enter = name.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     let typed = !form.name.trim().is_empty();
-    let clicked = ui.add_enabled(typed, Button::new("Create")).clicked();
+    let clicked = primary(ui, p, typed, "Create");
     if let Some(error) = &form.error {
-        ui.label(RichText::new(error).color(p.text_secondary.to_color32()));
+        error_line(ui, p, error);
     }
     if typed && (clicked || enter) {
         return form.create();
     }
     None
+}
+
+/// The card's one primary action, enabled while `enabled`; true when pressed.
+fn primary(ui: &mut Ui, p: &Palette, enabled: bool, label: &str) -> bool {
+    let button = ui.add_enabled_ui(enabled, |ui| {
+        dialog_button(ui, p, ButtonKind::Primary, label)
+    });
+    button.inner.clicked()
 }
 
 /// The last error with its Retry button, and the settings notice.
@@ -233,7 +242,7 @@ fn show_problems(ui: &mut Ui, p: &Palette, form: &WelcomeForm) -> Option<Welcome
         ui.label(RichText::new(notice).color(dim));
     }
     let error = form.error.as_ref()?;
-    ui.label(RichText::new(error).color(dim));
+    error_line(ui, p, error);
     let failed = form.failed.as_ref()?;
     ui.button("Retry")
         .clicked()
@@ -336,7 +345,9 @@ fn remove_button(ui: &mut Ui, name: &str) -> Response {
 fn join_card(ui: &mut Ui, p: &Palette, join: &mut JoinForm) -> Option<WelcomeAction> {
     title(ui, "Join a shared vault");
     let busy = join.is_joining();
-    let action = ui.add_enabled_ui(!busy, |ui| join_fields(ui, join)).inner;
+    let action = ui
+        .add_enabled_ui(!busy, |ui| join_fields(ui, p, join))
+        .inner;
     if busy {
         ui.horizontal(|ui| {
             ui.add(Spinner::new());
@@ -344,12 +355,12 @@ fn join_card(ui: &mut Ui, p: &Palette, join: &mut JoinForm) -> Option<WelcomeAct
         });
     }
     if let Some(error) = &join.error {
-        ui.label(RichText::new(error).color(p.text_secondary.to_color32()));
+        error_line(ui, p, error);
     }
     action
 }
 
-fn join_fields(ui: &mut Ui, join: &mut JoinForm) -> Option<WelcomeAction> {
+fn join_fields(ui: &mut Ui, p: &Palette, join: &mut JoinForm) -> Option<WelcomeAction> {
     ui.label("Invite code or ticket");
     let field = TextEdit::singleline(&mut join.input)
         .hint_text("4821-tiger-lamp")
@@ -367,6 +378,6 @@ fn join_fields(ui: &mut Ui, join: &mut JoinForm) -> Option<WelcomeAction> {
     }
     ui.add(Checkbox::new(&mut join.lan_only, "LAN only"));
     let typed = !join.input.trim().is_empty();
-    let clicked = ui.add_enabled(typed, Button::new("Join")).clicked();
+    let clicked = primary(ui, p, typed, "Join");
     (typed && (clicked || enter)).then_some(WelcomeAction::Join)
 }

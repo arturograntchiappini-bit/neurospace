@@ -539,7 +539,9 @@ fn choose_open_another_vault(f: &mut Fixture) {
         .root()
         .to_path_buf();
     let name = root.file_name().unwrap().to_string_lossy().into_owned();
-    f.harness.get_by_label(&name).click();
+    f.harness
+        .get_by_label(&format!("Switch vault: {name}"))
+        .click();
     f.harness.run();
     f.harness.get_by_label("Open another vault…").click();
     f.harness.run();

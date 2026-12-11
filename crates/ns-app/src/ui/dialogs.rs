@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use crate::state::{DialogKind, NoteDialog, Workspace};
-use crate::ui::theme::{self, Palette, TypeScale};
+use crate::ui::theme::{self, Palette, TypeScale, glyphs};
 
 /// The three looks of a dialog button. Enter runs the primary one, Escape cancels, and a
 /// destructive button is never the default.
@@ -74,6 +74,16 @@ pub fn dialog_button(ui: &mut Ui, p: &Palette, kind: ButtonKind, label: &str) ->
     ui.add(button)
 }
 
+/// An error: the circle-alert icon and the text, both in the danger colour, wrapping. Every error
+/// in a dialog, card or window is drawn with this, so colour is never the only cue.
+pub fn error_line(ui: &mut Ui, p: &Palette, text: &str) {
+    let danger = p.danger.to_color32();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::icon(ui, glyphs::CIRCLE_ALERT, TypeScale::ICON).color(danger));
+        ui.label(RichText::new(text).color(danger));
+    });
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Choice {
     Confirm,
@@ -129,7 +139,7 @@ fn contents(ui: &mut Ui, p: &Palette, dialog: &mut NoteDialog) -> Option<Choice>
     }
     let entered = name_field(ui, dialog);
     if let Some(error) = &dialog.error {
-        ui.label(secondary(error));
+        error_line(ui, p, error);
     }
     let clicked = buttons(ui, p, dialog);
     clicked.or(entered.then_some(Choice::Confirm))

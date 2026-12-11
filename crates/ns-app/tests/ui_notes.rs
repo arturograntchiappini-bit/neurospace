@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Key, Modifiers, Rect, Role, Shape, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Rect, Role, Shape, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use ns_app::app::{AppOptions, NeurospaceApp};
@@ -68,7 +68,9 @@ fn open_another_vault(harness: &mut Harness<'static, NeurospaceApp>) {
         .root()
         .to_path_buf();
     let name = root.file_name().unwrap().to_string_lossy().into_owned();
-    harness.get_by_label(&name).click();
+    harness
+        .get_by_label(&format!("Switch vault: {name}"))
+        .click();
     harness.run();
     harness.get_by_label("Open another vault…").click();
     harness.run();
@@ -1117,29 +1119,50 @@ fn should_paint_a_hovered_card_in_the_primary_colour_only() {
     let (mut harness, _dirs) = many_backlinks(1);
     let card = harness.get_by_label_contains("links to a");
     let rect = card.rect();
-    assert_eq!(override_colours(&harness, rect), 0, "idle card");
+    assert!(override_colours(&harness, rect).is_empty(), "idle card");
     card.hover();
     harness.run();
-    assert_eq!(override_colours(&harness, rect), 2, "hovered card");
+    // The theme sets the text colour of every widget state to the primary text colour.
+    let primary = harness.ctx.global_style().visuals.text_color();
+    assert_eq!(
+        override_colours(&harness, rect),
+        [primary; 2],
+        "hovered card"
+    );
 }
 
-/// How many texts inside `row` are painted with an override colour.
-fn override_colours(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> usize {
-    fn walk(shape: &Shape, row: Rect) -> usize {
+/// The override colour of each text inside `row`.
+fn override_colours(harness: &Harness<'static, NeurospaceApp>, row: Rect) -> Vec<Color32> {
+    fn walk(shape: &Shape, row: Rect, found: &mut Vec<Color32>) {
         match shape {
-            Shape::Text(run) => {
-                usize::from(run.override_text_color.is_some() && row.contains(run.pos))
-            }
-            Shape::Vec(shapes) => shapes.iter().map(|inner| walk(inner, row)).sum(),
-            _ => 0,
+            Shape::Text(run) if row.contains(run.pos) => found.extend(run.override_text_color),
+            Shape::Vec(shapes) => shapes.iter().for_each(|inner| walk(inner, row, found)),
+            _ => {}
         }
     }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, row, &mut found);
+    }
+    found
+}
+
+#[test]
+fn should_shift_tab_back_through_the_cards_and_out_of_the_first() {
+    let (mut harness, _dirs) = many_backlinks(3);
     harness
-        .output()
-        .shapes
-        .iter()
-        .map(|c| walk(&c.shape, row))
-        .sum()
+        .get_all_by_label_contains("links to a")
+        .nth(1)
+        .unwrap()
+        .focus();
+    harness.run();
+    assert!(focused_card(&harness).unwrap().starts_with("n0001"));
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    assert!(focused_card(&harness).unwrap().starts_with("n0000"));
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    assert_eq!(focused_card(&harness), None, "the focus stayed on a card");
 }
 
 fn wheel(harness: &Harness<'static, NeurospaceApp>, dy: f32) {

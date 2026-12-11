@@ -79,7 +79,7 @@ fn should_open_vault_from_path_field() {
         app.screen_name() == "vault"
     });
     harness.run();
-    harness.get_by_label("my-vault");
+    harness.get_by_label("Switch vault: my-vault");
     let saved = Settings::load(&dir.path().join("app.json")).0;
     assert_eq!(saved.last_vault, Some(vault));
 }
@@ -475,7 +475,7 @@ fn should_list_recent_vaults_and_offer_to_open_another_in_the_vault_switcher() {
         app.screen_name() == "vault"
     });
     harness.run();
-    harness.get_by_label("my-vault").click();
+    harness.get_by_label("Switch vault: my-vault").click();
     harness.run();
     harness.get_by_label("Open another vault…");
     harness.get_by_label("other-vault").click();
@@ -488,7 +488,7 @@ fn should_list_recent_vaults_and_offer_to_open_another_in_the_vault_switcher() {
 #[test]
 fn should_open_the_welcome_screen_from_open_another_vault() {
     let (mut harness, _dir, _scratch) = open_vault_harness();
-    harness.get_by_label("my-vault").click();
+    harness.get_by_label("Switch vault: my-vault").click();
     harness.run();
     harness.get_by_label("Open another vault…").click();
     harness.run();
@@ -574,12 +574,28 @@ fn should_tab_through_the_top_bar_in_reading_order() {
         harness.run();
         order.extend(focused_bar_button(&harness));
     }
-    let expected = ["Toggle sidebar", "my-vault", "Edit", "Preview", "Graph"];
+    let expected = [
+        "Toggle sidebar",
+        "Switch vault: my-vault",
+        "Edit",
+        "Preview",
+        "Graph",
+    ];
     assert_eq!(order[..5], expected, "{order:?}");
     assert_eq!(order[5..7], ["New note", "Search"], "{order:?}");
     assert_eq!(order.len(), 9, "{order:?}");
     assert!(order[7].contains("Sync"), "{order:?}");
     assert_eq!(order[8], "Menu", "{order:?}");
+}
+
+#[test]
+fn should_name_the_vault_switcher_with_its_action_at_every_density() {
+    for width in [1200.0, 760.0, 500.0] {
+        let (mut harness, _dir, _scratch) = open_vault_harness();
+        harness.set_size(vec2(width, 600.0));
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Switch vault: my-vault");
+    }
 }
 
 #[test]
@@ -621,7 +637,7 @@ fn should_tell_vaults_with_the_same_folder_name_apart_by_their_parent() {
         app.screen_name() == "vault"
     });
     harness.run();
-    harness.get_by_label("my-vault").click();
+    harness.get_by_label("Switch vault: my-vault").click();
     harness.run();
     harness.get_by_label_contains(&one.parent().unwrap().display().to_string());
     harness.get_by_label_contains(&two.parent().unwrap().display().to_string());
@@ -684,7 +700,7 @@ fn welcome_should_offer_three_cards_open_create_and_join() {
 }
 
 #[test]
-fn create_vault_should_make_a_sanitised_empty_folder_and_open_it() {
+fn create_vault_should_make_an_empty_folder_and_open_it() {
     let scratch = tempfile::tempdir().unwrap();
     let (mut harness, dir) = harness(None);
     harness.run();
@@ -693,7 +709,7 @@ fn create_vault_should_make_a_sanitised_empty_folder_and_open_it() {
         "Parent folder",
         scratch.path().to_str().unwrap(),
     );
-    type_into(&mut harness, "Vault name", "My: notes?");
+    type_into(&mut harness, "Vault name", "My notes");
     harness.get_by_label("Create").click();
     run_until(&mut harness, "vault screen", |app| {
         app.screen_name() == "vault"
@@ -703,6 +719,24 @@ fn create_vault_should_make_a_sanitised_empty_folder_and_open_it() {
     assert_eq!(fs::read_dir(&made).unwrap().count(), 0);
     let saved = Settings::load(&dir.path().join("app.json")).0;
     assert_eq!(saved.last_vault, Some(made));
+}
+
+#[test]
+fn create_vault_should_refuse_a_name_with_characters_it_would_strip() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (mut harness, _dir) = harness(None);
+    harness.run();
+    type_into(
+        &mut harness,
+        "Parent folder",
+        scratch.path().to_str().unwrap(),
+    );
+    type_into(&mut harness, "Vault name", "My:Vault");
+    harness.get_by_label("Create").click();
+    harness.run();
+    assert_eq!(harness.state().screen_name(), "welcome");
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+    harness.get_by_label_contains("cannot contain");
 }
 
 #[test]
@@ -921,7 +955,7 @@ fn a_focused_destructive_dialog_button_should_keep_its_focus_ring() {
 #[test]
 fn create_vault_in_the_switcher_should_lead_to_the_welcome_screen() {
     let (mut harness, _dir, _scratch) = open_vault_harness();
-    harness.get_by_label("my-vault").click();
+    harness.get_by_label("Switch vault: my-vault").click();
     harness.run();
     harness.get_by_label("Create vault…").click();
     harness.run();

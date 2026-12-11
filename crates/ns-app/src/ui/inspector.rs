@@ -210,6 +210,8 @@ fn paint_card(ui: &Ui, p: &Palette, response: &Response, lines: [Arc<Galley>; 2]
     paint(below, body);
 }
 
+/// Paints the hover fill of a backlink card and, while it has keyboard focus, the 2 pt focus
+/// ring, under its text.
 fn paint_frame(ui: &Ui, p: &Palette, response: &Response) {
     let fill = if response.hovered() || response.has_focus() {
         p.hover.to_color32()

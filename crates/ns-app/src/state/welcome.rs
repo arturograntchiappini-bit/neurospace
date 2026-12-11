@@ -97,8 +97,17 @@ fn vault_folder_name(typed: &str) -> Result<String, String> {
     if typed.contains(['/', '\\']) {
         return Err("A vault name cannot contain / or \\. Pick a folder above instead.".to_owned());
     }
-    usable_vault_name(typed).ok_or_else(|| format!("“{typed}” cannot be used as a folder name."))
+    let clean = usable_vault_name(typed)
+        .ok_or_else(|| format!("“{typed}” cannot be used as a folder name."))?;
+    // Refuse what the sanitiser would strip or cut, so the folder is named as typed.
+    if clean != typed {
+        return Err(UNUSABLE_CHARACTERS.to_owned());
+    }
+    Ok(clean)
 }
+
+const UNUSABLE_CHARACTERS: &str = "A vault name cannot contain < > : \" | ? *, control or \
+    invisible characters, start or end with a dot, or be longer than 64 characters.";
 
 /// Accepts `target` only when it is a real, empty folder (not a link, not a file).
 fn reuse_empty(target: &Path) -> Result<PathBuf, String> {
@@ -213,11 +222,33 @@ mod tests {
     }
 
     #[test]
-    fn should_create_a_sanitised_empty_folder_under_the_parent() {
+    fn should_create_an_empty_folder_under_the_parent() {
         let parent = tempfile::tempdir().unwrap();
-        let made = create_vault(parent.path(), " My: vault. ").unwrap();
+        let made = create_vault(parent.path(), " My vault ").unwrap();
         assert_eq!(made, parent.path().join("My vault"));
         assert_eq!(std::fs::read_dir(&made).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn should_refuse_a_name_the_sanitiser_would_change_instead_of_stripping_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let long = "a".repeat(65);
+        for raw in [
+            "My:Vault",
+            "a<b",
+            "a|b",
+            "q?",
+            "a\u{202e}b",
+            "tab\there",
+            "Notes.",
+            ".hidden",
+            &long,
+        ] {
+            let error = create_vault(parent.path(), raw).unwrap_err();
+            assert!(error.contains("cannot contain"), "{raw:?}: {error}");
+            assert!(error.contains(':') && error.contains('?'), "{error}");
+        }
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -265,11 +296,8 @@ mod tests {
     #[test]
     fn should_accept_names_that_merely_look_like_the_fallback() {
         let parent = tempfile::tempdir().unwrap();
-        let made = create_vault(parent.path(), "Shared vault.").unwrap();
+        let made = create_vault(parent.path(), "Shared vault").unwrap();
         assert_eq!(made, parent.path().join("Shared vault"));
-        let other = tempfile::tempdir().unwrap();
-        let made = create_vault(other.path(), "Shared: vault").unwrap();
-        assert_eq!(made, other.path().join("Shared vault"));
     }
 
     #[test]

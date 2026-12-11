@@ -3,7 +3,7 @@
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, RichText, Ui};
 
 use crate::state::settings::{Settings, ThemeChoice, ZOOM_STEP};
-use crate::ui::theme::{self, TypeScale, glyphs};
+use crate::ui::theme::{self, Palette, TypeScale, glyphs};
 use crate::ui::top_bar;
 
 /// The keys of «Links panel».
@@ -17,23 +17,29 @@ pub struct MenuOutcome {
 }
 
 /// Draws the «…» button and, while open, its menu.
-pub fn menu_button(ui: &mut Ui, settings: &mut Settings, links_panel: &mut bool) -> MenuOutcome {
+pub fn menu_button(
+    ui: &mut Ui,
+    p: &Palette,
+    settings: &mut Settings,
+    links_panel: &mut bool,
+) -> MenuOutcome {
     let mut outcome = MenuOutcome::default();
     let icon = theme::icon(ui, glyphs::MORE, TypeScale::ICON);
     let button = ui.menu_button(icon, |ui| {
         outcome = menu_items(ui, settings);
         ui.add_space(theme::MENU_GAP);
-        links_row(ui, links_panel);
+        links_row(ui, p, links_panel);
     });
     top_bar::named(button.response, "Menu", None);
     outcome
 }
 
 /// The «Links panel» checkbox with its shortcut next to it.
-fn links_row(ui: &mut Ui, shown: &mut bool) {
+fn links_row(ui: &mut Ui, p: &Palette, shown: &mut bool) {
     ui.horizontal(|ui| {
         ui.checkbox(shown, "Links panel");
-        ui.label(RichText::new(LINKS_SHORTCUT));
+        let keys = RichText::new(LINKS_SHORTCUT).color(p.text_secondary.to_color32());
+        ui.label(keys);
     });
 }
 

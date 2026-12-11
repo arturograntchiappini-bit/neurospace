@@ -192,7 +192,7 @@ fn right_cluster(ui: &mut Ui, p: &Palette, bar: TopBar<'_>, density: Density) ->
     outcome.quick_open = top_bar::action_button(ui, search, iconic).clicked();
     outcome.open_sync = top_bar::sync_pill(ui, p, bar.sync, density).clicked();
     let links = &mut bar.sidebars.right;
-    outcome.menu = menu::menu_button(ui, bar.settings, links);
+    outcome.menu = menu::menu_button(ui, p, bar.settings, links);
     outcome
 }
 
@@ -256,9 +256,10 @@ fn ignored_label(ui: &mut Ui, workspace: &Workspace) {
     });
 }
 
-/// A notice: icon by kind, text (all of it on hover), and a button that dismisses it. Errors
-/// stay until dismissed. Laid out right to left, so the text, added last, takes what the icon and
-/// the button leave.
+/// A notice: icon by kind (an error's icon in the danger colour), text in secondary text (all of
+/// it on hover), and a button that dismisses it. Errors stay until dismissed. Laid out right to
+/// left: the button comes first, then the text in a box that leaves room for the icon, which is
+/// added last and so sits leftmost.
 fn notice_row(ui: &mut Ui, p: &Palette, notice: &Notice, notices: &mut NoticeBoard) {
     let dismiss = theme::icon(ui, glyphs::CLOSE, TypeScale::ICON);
     let dismiss = ui.add(Button::new(dismiss).frame_when_inactive(false));

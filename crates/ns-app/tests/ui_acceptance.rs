@@ -369,7 +369,9 @@ fn leave_vault(harness: &mut Harness<'static, NeurospaceApp>) {
         .root()
         .to_path_buf();
     let name = root.file_name().unwrap().to_string_lossy().into_owned();
-    harness.get_by_label(&name).click();
+    harness
+        .get_by_label(&format!("Switch vault: {name}"))
+        .click();
     harness.run();
     harness.get_by_label("Open another vault…").click();
     harness.run();

@@ -5,13 +5,13 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    Button, CollapsingHeader, Color32, Context, Id, Image, Key, Margin, Modal, Modifiers, RichText,
-    ScrollArea, Sense, TextEdit, TextStyle, Ui, vec2,
+    Align, Button, CollapsingHeader, Color32, Context, Id, Image, Key, Layout, Margin, Modal,
+    Modifiers, RichText, ScrollArea, Sense, TextEdit, TextStyle, Ui, Vec2, vec2,
 };
 use ns_sync::{InviteState, MAX_NAME_CHARS, NetMode, Status};
 
 use crate::state::sync_panel::{InviteView, Renaming, Request, SyncPanel, SyncState};
-use crate::ui::dialogs::{ButtonKind, dialog_button};
+use crate::ui::dialogs::{ButtonKind, dialog_button, error_line};
 use crate::ui::qr::qr_texture;
 use crate::ui::theme::{self, Palette, Rgba, TypeScale};
 use crate::ui::top_bar;
@@ -109,9 +109,13 @@ fn header(ui: &mut Ui, p: &Palette, panel: &SyncPanel, reduce_motion: bool) {
         ui.label(RichText::new(pill.label).strong())
             .on_hover_text(&pill.tooltip);
     });
-    note(ui, p, &state_line(&panel.state));
+    if matches!(panel.state, SyncState::Error(_)) {
+        error_line(ui, p, &state_line(&panel.state));
+    } else {
+        note(ui, p, &state_line(&panel.state));
+    }
     if let Some(error) = &panel.error {
-        ui.label(format!("Error: {error}"));
+        error_line(ui, p, &format!("Error: {error}"));
     }
     if let Some(busy) = panel.busy {
         ui.horizontal(|ui| {
@@ -137,9 +141,9 @@ fn guide(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> {
     let size = vec2(width, theme::BAR_SEGMENT);
     let (invite, join) = ui
         .horizontal(|ui| {
-            let invite = ui.add_sized(size, Button::new("Invite a device"));
-            let join = ui.add_sized(size, Button::new("Join"));
-            (invite.clicked(), join.clicked())
+            let invite = half_width(ui, p, (ButtonKind::Primary, "Invite a device"), size);
+            let join = half_width(ui, p, (ButtonKind::Secondary, "Join"), size);
+            (invite, join)
         })
         .inner;
     panel.join_open ^= join;
@@ -149,6 +153,16 @@ fn guide(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Request> {
         request = request.or(join_form(ui, p, &mut panel.join_text));
     }
     request
+}
+
+/// A dialog button of `kind` filling `size`; true when pressed.
+fn half_width(ui: &mut Ui, p: &Palette, (kind, label): (ButtonKind, &str), size: Vec2) -> bool {
+    let layout = Layout::top_down_justified(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().interact_size.y = size.y;
+        dialog_button(ui, p, kind, label).clicked()
+    })
+    .inner
 }
 
 fn state_line(state: &SyncState) -> String {
