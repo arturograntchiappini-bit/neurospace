@@ -533,7 +533,7 @@ Ogni prompt di dispatch a un implementer contiene, oltre al template della skill
 
 ## Verità assoluta
 
-Ultimo aggiornamento: 2026-11-20 (livello 1 completato e installato su questo PC; repository pubblico, sperimentale; cronologia riscritta con l'email noreply)
+Ultimo aggiornamento: 2026-12-11 (livello 2: piani 1–3 completati; logo «[N]» in pixel art; rilascio v1.1 in corso)
 
 **Legenda stati.** **[Confermato]** = detto o approvato dall'utente. **[Proposto — applicato su delega]** = deciso dall'orchestratore in base alla delega totale del 2026-11-15, non approvato voce per voce dall'utente: vale finché l'utente non lo cambia. **[Aperto]** = non deciso. Ciò che non è verificato è scritto come «non verificato».
 
@@ -547,6 +547,8 @@ Ultimo aggiornamento: 2026-11-20 (livello 1 completato e installato su questo PC
 - **[Confermato]** (richiesta dell'utente, 2026-11-18, testo integrale, arrivata durante l'aggiornamento del grafo dopo M3): «change the name of the app/project to "neurospace"». Le voci datate di V.7 e V.8, i piani M1–M3 e i ledger restano con il vecchio nome «Second Brain», perché registrano ciò che è successo.
 - **[Confermato]** (richiesta dell'utente, 2026-11-20, testo integrale, arrivata durante la revisione finale di M4): «and build the whole readme on github, very precise, professional, production ready, tags and everything», poi «and with many visible artifacts». Risposte alle domande dell'orchestratore, stesso giorno: **repository GitHub privato, con push** (main, tag `v0.1.0`, GitHub Release, topic); **licenza MIT**. Questo supera, solo per GitHub e licenza, i ruling «Merge locali» (nessun remote, nessun push) e «nessuna licenza del progetto» della pianificazione di M4.
 - **[Confermato]** (richieste dell'utente, 2026-11-20 sera, testo integrale): «installalo su questo pc»; «and make the github repo more aesteathic, it has to be nice, add some pixelart here and there aswell»; «and make the repo public, add an experimental work in progress label, this is the first level of architecture we have built, several levels more are to come». Risposta alla domanda dell'orchestratore sull'email nei commit: **riscrivere la cronologia con l'indirizzo noreply di GitHub, poi rendere pubblico**. Quindi: Neurospace 0.1 è il **livello 1** dell'architettura; seguiranno altri livelli, non ancora definiti.
+
+- **[Confermato]** (richiesta dell'utente, 2026-12-11, testo integrale): «spawn a subagent to redo the logo/icon, much cleaner, pixelart, not necessrly related to the brain symbol or neural networks, but still relatable with the project. it has to be much cleaner and professional, only 2 colors, max res and maybe use refined pixel art»; poi «scegli in autonomia il logo migliore, continua pure fino al completamento integrale e push def della v1.1». Scelto dall'orchestratore: «[N]» in pixel art (parentesi del wikilink attorno a una N), piastrella `#1A6AE0` e segno `#FFFFFF`; supera il logo del cervello.
 
 ### V.2 Fonti
 
@@ -761,6 +763,11 @@ Tutte **[Proposto — applicato su delega]**; il dettaglio e il perché sono nel
   - Validazione dell'orchestratore: Linux fmt, clippy, tutte le suite; Windows 11 reale (`talos`, rustc 1.98): 927 test passati, 0 falliti (saltato un test di ns-core che fallisce solo in una sessione SSH elevata); prova a due macchine Fedora (invita con codice) ↔ Windows (si unisce), modalità `internet`: join in 3,9 s, primo sync ≈ 4 s, una modifica arriva in ≤ 1 s in entrambi i versi, nessun codice o ticket nei log.
   - Non verificato: due reti diverse (le due macchine erano sulla stessa rete di casa: percorso via relay non provato); la GUI di invito/join usata da una persona; il QR scansionato; il codice di installazione reale su Windows (registro, PATH, collegamento): si prova sulla release v1.1.0.
   - Prossimo: piano 3 (UI), poi rilascio v1.1.
+- 2026-12-11 — **Piano 3 del livello 2 (UI) completato** nel worktree `.claude/worktrees/l2-ui`, branch `feat/l2-ui`, da `main` `8bdf086`. Ledger con ogni ruling: `.superpowers/sdd/2026-12-09-l2-ui-refinement/progress.md` del worktree.
+  - Otto task: scala tipografica e font (iA Writer Quattro, JetBrains Mono, icone Lucide, emoji); barra in alto (selettore del vault, Edit/Preview/Graph, pillola del sync, menu «…»); barra laterale; pannello dei link (backlink come schede con estratto); finestra del sync (invito/join, dispositivi con soprannomi locali in `names.json`, dettagli, «Turn sync off» con conferma); benvenuto a tre schede, dialoghi, avvisi nella striscia in basso; licenze dei font; README, CHANGELOG e nuove catture.
+  - Logo nuovo in pixel art «[N]» (V.1): sorgenti ASCII in `assets/logo/*.txt`, `assets/logo/render.py` rigenera SVG, PNG 16–1024 e ICO in modo identico al byte.
+  - Revisione finale `opus` (sola lettura): «pronto con correzioni», 0 critici, 5 importanti; un'ondata finale in sei gruppi (A–F) e una correzione della finestra del sync (la finestra modale di egui limita il contenuto alla dimensione del fotogramma precedente), ri-revisione «Approved» con 3 minori lasciati a dopo.
+  - Validazione dell'orchestratore: su Fedora `fmt`, `clippy -D warnings` e tutte le suite puliti su `74a0cbe` (ns-app 294, ns-sync 306, ns-core 152 più le suite UI); le suite di ns-app pulite su `7ad033f` dopo l'ondata finale; tutte le catture guardate (codice d'invito, QR e ticket coperti).
 - Rischio chiuso il 2026-11-17: il preset di rete di iroh che «non risultava mai online» su questa macchina era il firewall applicativo, non il codice né iroh.
 - Non verificabile in questo progetto: uso interattivo della GUI da parte di una persona. La GUI si verifica con test headless e con l'avvio del binario.
 
@@ -897,3 +904,13 @@ Formato: decisione — perché — costo se sbagliata.
   - La Release 0.1.0 diventa pre-release, coerente con «sperimentale». Costo: GitHub non la mostra come «Latest».
   - I branch e i worktree locali delle milestone conservano la cronologia vecchia (solo in locale, mai pubblicati). Costo: nessuno, finché non si pubblicano.
 - 2026-11-15 — **Domanda 7 (chi fa le prove a mano, connettività in M4).** Le prove «a mano» le esegue l'orchestratore con comandi; la GUI non è verificata da una persona e lo si dichiara; la prova Windows↔Linux usa un ticket con indirizzi e porta fissa; `internet` resta la modalità predefinita e il suo stato reale si registra in M2. — Docker è disponibile; mDNS non attraversa la rete di Docker. — Costo: se `internet` non funziona sulle reti dell'utente, il sync tra reti diverse non va finché non si indaga.
+- 2026-12-11 — **Rulings del piano 3 del livello 2 (UI)** (dettaglio e costo nel ledger del piano):
+  - `text_tertiary` solo sulla superficie del documento; sul vetro `text_secondary`, schiarito in scuro da `#C8C8D2` a `#D8D8E2` perché un test di contrasto sui riempimenti al passaggio del mouse ha trovato 4,01:1 su Mica scuro.
+  - Emoji visibili (font emoji monocromatico di egui, OFL); spedite anche le licenze dei font Ubuntu e Hack di egui, mancanti dal livello 1.
+  - Pannello dei link solo dal menu e con Ctrl+Shift+L; nuovi stati della pillola «No devices» e «Sync: other app»; «Sync: starting…» neutro.
+  - `names.json` (soprannomi dei dispositivi) si cancella con il gruppo; i soprannomi perdono i caratteri di controllo, di formato e bidi, anche lo ZWJ (le sequenze emoji si spezzano, come nel join).
+  - «Create vault» rifiuta i nomi che il sanificatore cambierebbe, invece di rinominarli in silenzio.
+  - Niente «ultima apertura» nei recenti; ogni recente si toglie («Remove <name> from recent»), quelli mancanti dicono «Not found».
+  - Schede del benvenuto in fila da 900 pt; avvisi nella striscia in basso, anche sul benvenuto.
+  - Il codice d'invito, il QR e il ticket sono coperti nella cattura `sync-invite.png`; le catture si fanno con podman su Fedora.
+  - Rinviati: due pulsanti primari quando il modulo di join è aperto; il messaggio «cannot contain …» anche per gli spazi interni; un parametro a tupla in `half_width`.
