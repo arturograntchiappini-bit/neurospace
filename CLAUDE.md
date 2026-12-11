@@ -533,7 +533,7 @@ Ogni prompt di dispatch a un implementer contiene, oltre al template della skill
 
 ## Verità assoluta
 
-Ultimo aggiornamento: 2026-12-11 (livello 2: piani 1–3 completati; logo «[N]» in pixel art; rilascio v1.1 in corso)
+Ultimo aggiornamento: 2026-12-11 (livello 2: piani 1–3 completati; logo «[N]» in pixel art; Neurospace 1.1 rilasciato)
 
 **Legenda stati.** **[Confermato]** = detto o approvato dall'utente. **[Proposto — applicato su delega]** = deciso dall'orchestratore in base alla delega totale del 2026-11-15, non approvato voce per voce dall'utente: vale finché l'utente non lo cambia. **[Aperto]** = non deciso. Ciò che non è verificato è scritto come «non verificato».
 
@@ -768,6 +768,12 @@ Tutte **[Proposto — applicato su delega]**; il dettaglio e il perché sono nel
   - Logo nuovo in pixel art «[N]» (V.1): sorgenti ASCII in `assets/logo/*.txt`, `assets/logo/render.py` rigenera SVG, PNG 16–1024 e ICO in modo identico al byte.
   - Revisione finale `opus` (sola lettura): «pronto con correzioni», 0 critici, 5 importanti; un'ondata finale in sei gruppi (A–F) e una correzione della finestra del sync (la finestra modale di egui limita il contenuto alla dimensione del fotogramma precedente), ri-revisione «Approved» con 3 minori lasciati a dopo.
   - Validazione dell'orchestratore: su Fedora `fmt`, `clippy -D warnings` e tutte le suite puliti su `74a0cbe` (ns-app 294, ns-sync 306, ns-core 152 più le suite UI); le suite di ns-app pulite su `7ad033f` dopo l'ondata finale; tutte le catture guardate (codice d'invito, QR e ticket coperti).
+- 2026-12-11 — **Neurospace 1.1 rilasciato** (livello 2 completo). PR #3 unita a `main` con `7c4a04b`; tag `v1.1.0`; il workflow di rilascio ha creato la bozza; l'orchestratore l'ha controllata e pubblicata come «Neurospace 1.1», Latest, non pre-release: https://github.com/arturograntchiappini-bit/neurospace/releases/tag/v1.1.0
+  - Asset: `neurospace-1.1.0-linux-x86_64.tar.gz`, `neurospace-1.1.0-windows-x86_64.zip`, `install.sh`, `install.ps1`, `SHA256SUMS`. Verificato: SHA-256 corretti, contenuto degli archivi (binari, README, LICENSE, nove licenze dei font), `ns 1.1.0`, glibc massima 2.30.
+  - Prestazioni a 10 000 note, build di release su questo portatile, contro `main` sulla stessa macchina (3 esecuzioni): fotogramma mediano +3 %, primo fotogramma +8 %, mesh e disposizione invariate (limite +10 %).
+  - Windows reale (`talos`, `cargo +1.98`): 1074 test passati, 1 fallito (il test noto della cartella non elencabile, solo in sessione SSH elevata). Trovata e corretta prima del merge una corsa nei test della GUI (clic e passaggio del mouse sul rettangolo della pillola del fotogramma precedente): `ed3c2c5`, `ebfc5e2`. CI verde su Ubuntu e Windows.
+  - Installazione reale con il comando del README: su `talos` installazione, PATH, collegamento, voce in «Installed apps», reinstallazione sopra, disinstallazione completa; `-Purge` senza terminale rifiuta e non tocca nulla. Su Linux in un container `debian:bookworm`: installazione, `desktop-file-validate`, disinstallazione. Pulito tutto su `talos` (anche `D:\talos-build\ns-target`).
+  - Non verificato: l'app usata da una persona; il QR scansionato da un telefono; il percorso via relay tra due reti diverse; `-Purge` confermato in una finestra di PowerShell vera; un aggiornamento da una versione precedente installata con lo script (la 0.1.0 non ha `SHA256SUMS`).
 - Rischio chiuso il 2026-11-17: il preset di rete di iroh che «non risultava mai online» su questa macchina era il firewall applicativo, non il codice né iroh.
 - Non verificabile in questo progetto: uso interattivo della GUI da parte di una persona. La GUI si verifica con test headless e con l'avvio del binario.
 
@@ -904,6 +910,7 @@ Formato: decisione — perché — costo se sbagliata.
   - La Release 0.1.0 diventa pre-release, coerente con «sperimentale». Costo: GitHub non la mostra come «Latest».
   - I branch e i worktree locali delle milestone conservano la cronologia vecchia (solo in locale, mai pubblicati). Costo: nessuno, finché non si pubblicano.
 - 2026-11-15 — **Domanda 7 (chi fa le prove a mano, connettività in M4).** Le prove «a mano» le esegue l'orchestratore con comandi; la GUI non è verificata da una persona e lo si dichiara; la prova Windows↔Linux usa un ticket con indirizzi e porta fissa; `internet` resta la modalità predefinita e il suo stato reale si registra in M2. — Docker è disponibile; mDNS non attraversa la rete di Docker. — Costo: se `internet` non funziona sulle reti dell'utente, il sync tra reti diverse non va finché non si indaga.
+- 2026-12-11 — **Rulings del rilascio 1.1:** il criterio «+10 %» si giudica contro `main` sulla stessa macchina (su questo portatile anche `main` sta sopra il limite assoluto di 30 ms del test); il ritardo di un fotogramma del gruppo allineato a destra della barra è accettato (un clic vero cade sulla pillola disegnata); la Release 0.1.0 resta pre-release.
 - 2026-12-11 — **Rulings del piano 3 del livello 2 (UI)** (dettaglio e costo nel ledger del piano):
   - `text_tertiary` solo sulla superficie del documento; sul vetro `text_secondary`, schiarito in scuro da `#C8C8D2` a `#D8D8E2` perché un test di contrasto sui riempimenti al passaggio del mouse ha trovato 4,01:1 su Mica scuro.
   - Emoji visibili (font emoji monocromatico di egui, OFL); spedite anche le licenze dei font Ubuntu e Hack di egui, mancanti dal livello 1.
