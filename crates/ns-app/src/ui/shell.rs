@@ -214,7 +214,7 @@ pub fn status_strip(ui: &mut Ui, p: &Palette, notices: &mut NoticeBoard, strip: 
         bottom: GAP,
     };
     let frame = theme::strip_frame(p)
-        .inner_margin(Margin::symmetric(PADDING_X, 4))
+        .inner_margin(Margin::symmetric(PADDING_X, theme::STRIP_PADDING_Y))
         .outer_margin(outer);
     if let Some(left) = notices.time_left(now) {
         ui.ctx().request_repaint_after(left);
@@ -296,7 +296,7 @@ pub fn notice_strip(ui: &mut Ui, p: &Palette, notices: &mut NoticeBoard, now: In
         ui.ctx().request_repaint_after(left);
     }
     let frame = theme::strip_frame(p)
-        .inner_margin(Margin::symmetric(PADDING_X, 4))
+        .inner_margin(Margin::symmetric(PADDING_X, theme::STRIP_PADDING_Y))
         .outer_margin(Margin::same(GAP));
     Panel::bottom("notice_strip")
         .show_separator_line(false)

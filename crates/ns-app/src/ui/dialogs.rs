@@ -10,8 +10,6 @@ use eframe::egui::{
 use crate::state::{DialogKind, NoteDialog, Workspace};
 use crate::ui::theme::{self, Palette, TypeScale};
 
-const DIALOG_WIDTH: f32 = 340.0;
-
 /// The three looks of a dialog button. Enter runs the primary one, Escape cancels, and a
 /// destructive button is never the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +111,7 @@ pub fn show(
 }
 
 fn contents(ui: &mut Ui, p: &Palette, dialog: &mut NoteDialog) -> Option<Choice> {
-    ui.set_width(DIALOG_WIDTH);
+    ui.set_width(theme::DIALOG_WIDTH);
     let font = FontId::new(TypeScale::TITLE, theme::bold_family());
     ui.label(RichText::new(dialog.title()).font(font));
     let secondary = |text: &str| {

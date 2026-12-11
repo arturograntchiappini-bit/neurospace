@@ -209,6 +209,9 @@ impl SyncHost {
             (Some(_), None) => self.panel.error = Some("sync is not available".to_owned()),
             (None, _) => {}
         }
+        if close {
+            self.panel.window_closed();
+        }
         self.window_open &= !close;
     }
 }

@@ -239,6 +239,7 @@ fn should_lay_the_sync_window_out_in_the_guiding_order() {
     let order = [
         "Synced",
         "Invite a device",
+        "Show QR and full ticket",
         "Devices",
         "Details",
         "Turn sync off",
@@ -482,6 +483,26 @@ fn should_close_sync_window_with_escape() {
     harness.step();
     harness.step();
     assert!(harness.query_by_label("Invite a device").is_none());
+}
+
+#[test]
+fn should_reset_the_join_form_when_the_window_is_closed_and_reopened() {
+    let (mut harness, _dir) = open_with(FakeControl::off());
+    wait_for_label(&mut harness, "Sync off");
+    open_window(&mut harness);
+    harness.get_by_label("Join").click_accesskit();
+    harness.run();
+    harness.get_by_label("Paste an invite code or ticket");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Invite a device").is_none());
+    open_window(&mut harness);
+    harness.get_by_label("Invite a device");
+    assert!(
+        harness
+            .query_by_label("Paste an invite code or ticket")
+            .is_none()
+    );
 }
 
 #[test]

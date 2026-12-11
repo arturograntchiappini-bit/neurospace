@@ -49,6 +49,18 @@ pub const BAR_OUTLINE: f32 = 1.0;
 pub const BAR_TINY_SPACING: f32 = 4.0;
 /// Space between groups of items in a menu, in points.
 pub const MENU_GAP: f32 = 4.0;
+/// Width of the inline device-name field in the sync window, in points.
+pub const NAME_FIELD_WIDTH: f32 = 160.0;
+/// Room kept between a modal window and the screen edge, in points.
+pub const SCREEN_MARGIN: f32 = 24.0;
+/// Small gap above a lone action in a window, in points.
+pub const ACTION_GAP: f32 = 4.0;
+/// Width of the note dialogs (new note, rename, new folder), in points.
+pub const DIALOG_WIDTH: f32 = 340.0;
+/// Vertical margin inside the search field, in points.
+pub const SEARCH_MARGIN_Y: i8 = 2;
+/// Vertical padding of the thin strips under the top bar, in points.
+pub const STRIP_PADDING_Y: i8 = 4;
 /// Size of the invite code shown in the sync window.
 pub const INVITE_CODE_SIZE: f32 = 28.0;
 /// The widest the note's text column grows, in points (spec 5.3).

@@ -531,8 +531,17 @@ impl SyncPanel {
 
     fn names_read(&mut self, result: Result<BTreeMap<String, String>, String>) {
         self.names_note = result.is_err().then_some(NAMES_NOTE);
-        // An unreadable file shows the default names; it is only replaced by a rename.
-        self.names = result.unwrap_or_default();
+        // An unreadable file or a failed save keeps what was shown: nicknames are never dropped.
+        if let Ok(names) = result {
+            self.names = names;
+        }
+    }
+
+    /// Forgets the half-finished questions of the window (turn off, rename, join form).
+    pub fn window_closed(&mut self) {
+        self.confirm_off = false;
+        self.renaming = None;
+        self.join_open = false;
     }
 
     /// The name a device has until it gets a nickname: `Device <first 6 hex digits>`.
@@ -1384,6 +1393,15 @@ mod tests {
         assert!(panel.names_note.is_some());
         panel.apply(Reply::Names(Ok(BTreeMap::new())));
         assert!(panel.names_note.is_none());
+    }
+
+    #[test]
+    fn should_keep_the_nicknames_when_a_save_fails() {
+        let mut panel = SyncPanel::default();
+        panel.names.insert(PEER.to_owned(), "Laptop".to_owned());
+        panel.apply(Reply::Names(Err("disk full".to_owned())));
+        assert_eq!(panel.display_name(PEER), "Laptop");
+        assert!(panel.names_note.is_some());
     }
 
     #[test]

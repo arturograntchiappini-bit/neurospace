@@ -107,7 +107,10 @@ fn search_field(ui: &mut Ui, search: &mut SearchBox, width: f32) {
     let field = TextEdit::singleline(&mut search.text)
         .id(search_field_id())
         .hint_text(SEARCH_HINT)
-        .margin(Margin::symmetric(theme::SEARCH_MARGIN, 2))
+        .margin(Margin::symmetric(
+            theme::SEARCH_MARGIN,
+            theme::SEARCH_MARGIN_Y,
+        ))
         .desired_width(width);
     ui.add(field).accessible_name(SEARCH_HINT);
 }

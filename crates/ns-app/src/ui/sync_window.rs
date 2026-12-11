@@ -18,8 +18,6 @@ use crate::ui::top_bar;
 
 const WIDTH: f32 = 440.0;
 const MAX_HEIGHT_FRACTION: f32 = 0.8;
-const NAME_FIELD_WIDTH: f32 = 160.0;
-const SCREEN_MARGIN: f32 = 24.0;
 const TICKET_ROWS: usize = 3;
 const TICKET_WARNING: &str = "Anyone with this ticket can join your notes. Share it privately.";
 const JOIN_NOTE: &str = "Where a note here differs from the group's, both versions are kept.";
@@ -54,7 +52,7 @@ pub fn show(
         .frame(frame)
         .show(ctx, |ui| {
             // At a large zoom the screen is narrower than the window: never run past it.
-            ui.set_width(WIDTH.min(ctx.content_rect().width() - 2.0 * SCREEN_MARGIN));
+            ui.set_width(WIDTH.min(ctx.content_rect().width() - 2.0 * theme::SCREEN_MARGIN));
             // The window is centred on its previous size: never let it run past the screen.
             let room = ctx.content_rect().bottom()
                 - ui.next_widget_position().y
@@ -94,7 +92,7 @@ fn contents(
         }
         None => None,
     };
-    let mode = details_section(ui, p, panel, (read_only, enabled));
+    let mode = details_section(ui, p, panel, Access { read_only, enabled });
     guide
         .or(renamed)
         .or(mode)
@@ -292,7 +290,7 @@ fn off_section(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel) -> Option<Reques
     if !matches!(panel.state, SyncState::On | SyncState::Error(_)) || panel.busy.is_some() {
         return None;
     }
-    ui.add_space(4.0);
+    ui.add_space(theme::ACTION_GAP);
     if !panel.confirm_off {
         panel.confirm_off =
             dialog_button(ui, p, ButtonKind::Destructive, "Turn sync off").clicked();
@@ -321,9 +319,17 @@ fn devices_section(
     status: &Status,
 ) -> Option<Request> {
     theme::section_label(ui, p, "Devices");
-    let mut request = device_row(ui, p, panel, (&status.device_id, None));
+    let this = Device {
+        id: &status.device_id,
+        online: None,
+    };
+    let mut request = device_row(ui, p, panel, &this);
     for peer in &status.peers {
-        request = request.or(device_row(ui, p, panel, (&peer.id, Some(peer.connected))));
+        let device = Device {
+            id: &peer.id,
+            online: Some(peer.connected),
+        };
+        request = request.or(device_row(ui, p, panel, &device));
     }
     if status.peers.is_empty() {
         note(ui, p, "No other devices yet");
@@ -332,6 +338,12 @@ fn devices_section(
         note(ui, p, names_note);
     }
     request
+}
+
+/// A device of the list: `online` is `None` for this device.
+struct Device<'a> {
+    id: &'a str,
+    online: Option<bool>,
 }
 
 /// The dot of a device: green (this device, or online) only while this process runs the engine;
@@ -343,40 +355,38 @@ fn device_dot(p: &Palette, state: &SyncState, online: Option<bool>) -> Rgba {
     }
 }
 
-/// One device: dot, nickname (editable in place), and «online» or «offline»; `online` is
-/// `None` for this device.
-fn device_row(
-    ui: &mut Ui,
-    p: &Palette,
-    panel: &mut SyncPanel,
-    (id, online): (&str, Option<bool>),
-) -> Option<Request> {
-    let name = panel.display_name(id);
+/// One device: dot, nickname (editable in place), and «online» or «offline».
+fn device_row(ui: &mut Ui, p: &Palette, panel: &mut SyncPanel, device: &Device) -> Option<Request> {
+    let name = panel.display_name(device.id);
     ui.horizontal_wrapped(|ui| {
-        dot(ui, device_dot(p, &panel.state, online).to_color32());
-        if panel.renaming.as_ref().is_some_and(|r| r.id == id) {
-            return rename_field(ui, panel, id);
+        dot(ui, device_dot(p, &panel.state, device.online).to_color32());
+        if panel.renaming.as_ref().is_some_and(|r| r.id == device.id) {
+            return rename_field(ui, panel, device.id);
         }
         ui.label(&name);
-        let label = match online {
+        let label = match device.online {
             None => "this device",
             Some(true) => "online",
             Some(false) => "offline",
         };
         note(ui, p, label);
-        let rename = ui
-            .add(Button::new("Rename").frame_when_inactive(false))
-            .accessible_name(format!("Rename {name}"));
-        if rename.clicked() {
-            panel.renaming = Some(Renaming {
-                id: id.to_owned(),
-                text: panel.names.get(id).cloned().unwrap_or_default(),
-                focus_pending: true,
-            });
-        }
+        rename_button(ui, panel, device.id, &name);
         None
     })
     .inner
+}
+
+fn rename_button(ui: &mut Ui, panel: &mut SyncPanel, id: &str, name: &str) {
+    let rename = ui
+        .add(Button::new("Rename").frame_when_inactive(false))
+        .accessible_name(format!("Rename {name}"));
+    if rename.clicked() {
+        panel.renaming = Some(Renaming {
+            id: id.to_owned(),
+            text: panel.names.get(id).cloned().unwrap_or_default(),
+            focus_pending: true,
+        });
+    }
 }
 
 /// The inline editor: Enter saves, Escape (or leaving the field) cancels.
@@ -388,7 +398,7 @@ fn rename_field(ui: &mut Ui, panel: &mut SyncPanel, id: &str) -> Option<Request>
     let field = TextEdit::singleline(&mut editing.text)
         .hint_text(default_name)
         .char_limit(MAX_NAME_CHARS)
-        .desired_width(NAME_FIELD_WIDTH);
+        .desired_width(theme::NAME_FIELD_WIDTH);
     let response = ui.add(field).accessible_name("Device name");
     if mem::take(&mut editing.focus_pending) {
         response.request_focus();
@@ -415,12 +425,20 @@ fn status_notes(ui: &mut Ui, p: &Palette, status: &Status) {
     blocked_section(ui, p, status);
 }
 
+/// What the details section may change: nothing when another process owns the engine, and only
+/// while no request runs.
+#[derive(Clone, Copy)]
+struct Access {
+    read_only: bool,
+    enabled: bool,
+}
+
 /// Technical details, closed at first: device ids, the relay and the network mode.
 fn details_section(
     ui: &mut Ui,
     p: &Palette,
     panel: &mut SyncPanel,
-    (read_only, enabled): (bool, bool),
+    access: Access,
 ) -> Option<Request> {
     let status = panel.status.clone().unwrap_or_default();
     CollapsingHeader::new("Details")
@@ -433,10 +451,10 @@ fn details_section(
             if let Some(relay) = &status.relay {
                 ui.label(format!("Relay: {relay}"));
             }
-            if read_only {
+            if access.read_only {
                 return None;
             }
-            ui.add_enabled_ui(enabled, |ui| mode_section(ui, p, panel.mode))
+            ui.add_enabled_ui(access.enabled, |ui| mode_section(ui, p, panel.mode))
                 .inner
         })
         .body_returned
